@@ -1,1 +1,203 @@
-# AndroidTV-Remote
+# Smart TV Remote
+
+A phone-only Android remote for **Android TV / Google TV** that speaks the real Android TV Remote Service v2 protocol (pairing on **6467**, control on **6466**). It discovers TVs on your Wi-Fi, pairs the way the official Google TV app does (6-character code shown on the TV), and then controls the TV directly over mutually authenticated TLS.
+
+Nothing is installed on the TV, there is no cloud, no account, no analytics and no ads. All traffic stays on your local network.
+
+| Home | Remote | Touchpad | Music | Settings |
+| --- | --- | --- | --- | --- |
+| ![Home](docs/screenshots/01-home.png) | ![Remote](docs/screenshots/03-remote.png) | ![Touchpad](docs/screenshots/04-touchpad.png) | ![Music](docs/screenshots/05-music.png) | ![Settings](docs/screenshots/06-settings.png) |
+
+> Screenshots were taken on a Pixel 6 Pro emulator (Android 13) running the debug build, paired to a real Acer R10G Google TV (Android 14, Remote Service 6.9.906821247) on the local network. The Remote, Music and Settings screens show live state reported by that TV.
+
+## Features
+
+- **Discovery**
+  - mDNS / NSD browsing for `_androidtvremote2._tcp.` (the modern Remote Service v2).
+  - Other services are listed honestly as unsupported (`_googlecast._tcp.` = cast-only, `_androidtvremote._tcp.` = legacy v1 remote) and can be hidden in Settings.
+  - Manual IP entry (IPv4, optional port) for networks that block multicast.
+  - Local subnet probe of TCP port 6467 (using the phone's `LinkProperties`, clamped to a /24) when mDNS finds nothing.
+- **Secure pairing**
+  - Generates a per-TV RSA-2048 client key and self-signed X.509 certificate **on the phone** (hand-rolled DER encoder + `SHA256withRSA`, no BouncyCastle).
+  - Implements the full pairing state machine (request → options → configuration → secret) with the SHA-256 pairing-code proof.
+  - Wrong codes can be retried on the same pairing session; the TV shows the code.
+  - The client private key is encrypted with **AES-256-GCM** using a key held in **Android Keystore** and stored in app-private storage. One identity per paired TV.
+  - The TV's certificate is pinned (SHA-256 of DER) after pairing. If the certificate changes later, the app refuses to connect and explains why instead of trusting a different device.
+- **Connection**
+  - Persistent paired-TV list (DataStore), one-tap connect, automatic reconnect with exponential backoff while the app is in the foreground, manual disconnect.
+  - Handshake negotiates the feature bitmask the TV advertises and only enables features the TV actually offers.
+  - Real-time TV state: volume level / max / muted, current app label reported by the TV, device info (model, vendor, Android version, Remote Service version).
+  - Link quality score computed from measured TLS + protocol handshake time, reconnects and failures (see [Protocol notes](docs/PROTOCOL.md#link-quality) for why it is not a ping).
+- **Remote control**
+  - Segmented **Remote / Trackpad / Music** layout with a clean wedge D-pad (hold to auto-repeat), OK, Back, Home, Mute and a Power button.
+  - Volume rocker on the left and Channel rocker on the right of the D-pad in the default **Exact** layout (Standard keeps both rockers on the right).
+  - Volume and Channel rockers use scroll-wheel-style haptic detent ticks synchronised with every adjustment step (taps and drags), with no extra sliders or wheels.
+  - 3 × 2 quick-action grid: **Input menu**, **App list**, **Wi-Fi**, **Bluetooth**, **Menu**, **Settings**.
+  - Press-and-hold behaviour: every press sends `START_LONG` on finger-down and `END_LONG` on finger-up, which the real TV interprets as a click for quick taps and as long-press / native auto-repeat when held. Media/power/mute/extra keys use `SHORT`.
+  - Haptic tick (can be disabled in Settings).
+- **Touchpad**
+  - Swipe to send D-pad direction presses (directional swipes with repeat for long swipes), tap to select, dedicated Back/Home/Play-Pause buttons.
+  - The protocol has no pointer/cursor API for third-party clients, so the UI says plainly that swipes are translated into D-pad presses.
+- **Keyboard / text entry**
+  - Type on the phone keyboard and send text to the focused TV text field through the TV's IME service (`remote_ime_batch_edit`), with Backspace, Enter and Clear keys.
+  - The keyboard dialog opens automatically when the TV sends `remote_ime_show_request` (field 22).
+- **Voice search**
+  - Hold-to-talk bar streams 16-bit mono 8 kHz PCM (8 KB chunks) to the TV using the protocol's voice session (`KEYCODE_SEARCH` → `remote_voice_begin` → `remote_voice_payload` → `remote_voice_end`).
+  - Requests `RECORD_AUDIO` at runtime only when you first hold the button. If you decline, the app shows a one-time explanation with a shortcut to Android's app settings instead of asking again on every press. If the TV does not start a voice session, the app times out with a truthful message.
+- **Music & now-playing (truthful, opt-in)**
+  - Standard Android TV media keys (Rewind, Previous, Play/Pause, Next, Forward, Stop) for whichever app is playing.
+  - The Remote Service protocol has no now-playing message, so the strip at the top of the Music tab reads the TV's real media session over the optional debugging bridge (ADB).
+  - It shows only what the TV actually reports: real title/artist/album, real playback state, and a progress bar **only** when the TV reports both position and duration. Apps that don't publish a duration (or don't advance position) get no fake progress bar.
+  - When there is no real session, or the TV hasn't approved debugging, the strip says so and shows nothing invented. Nothing is polled when the Music tab is closed or the app is in the background.
+- **Apps & TV settings (opt-in ADB over Wi-Fi)**
+  - Android TV's Remote Service has no installed-app list or settings-launch message. With developer debugging enabled on the TV (port 5555), the app can read the TV's real launcher list, start apps, and open the TV's **Wi-Fi** and **Bluetooth** settings panels directly.
+  - **One authorization per TV:** the phone generates one dedicated RSA-2048 ADB key pair, stores it encrypted with AES-256-GCM under Android Keystore, and reuses it across app launches, reconnections and TV re-pairing. Approve the TV's "Allow USB debugging?" dialog once with **"Always allow from this computer"**.
+  - **Correct challenge signature:** the 20-byte `AUTH_TOKEN` is signed as the SHA-1 `DigestInfo` digest itself (PKCS#1 v1.5), matching what `adbd` verifies. Verified on a real TV: after one approval, reconnects and app restarts are accepted by signature with no dialog.
+  - **One shared connection:** a central `AdbConnectionManager` keeps a single authenticated ADB connection while the app is in the foreground and serialises all commands (app list, launch, Wi-Fi/Bluetooth shortcuts, now-playing). Opening screens or pressing buttons does not create new authentication sessions.
+  - **Automatic reconnect:** if the TV drops the connection, the manager reconnects with the saved key and retries the command once. A new TV dialog only appears if the TV itself lost its approval.
+  - **Diagnostics:** connection state, the persistent key's MD5 fingerprint and recent log lines are shown in **Settings → TV debugging bridge** and written to logcat with tag `SmartTvRemoteAdb`.
+- **Design & UX**
+  - Jetpack Compose + Material 3, **Inter** variable font (SF Pro isn't redistributable on Android), Apple-inspired premium minimalist look: soft white / true-black backgrounds, light-grey surfaces, pale-blue highlights, pill buttons, rounded cards and a dependency-free Lucide-style stroke icon set.
+  - Flat solid colors only (no gradients, radial glows, shadows or decorative noise), light/dark/system themes, edge-to-edge layout, animated navigation, snackbar messages with tone.
+  - Monochrome adaptive launcher icon drawn from the supplied remote artwork.
+  - Clean, truthful UI: unavailable controls explain why instead of pretending to work.
+- **Privacy**
+  - Local network only; no backend, no SDKs for ads/analytics, `allowBackup=false`, no background services, microphone only while the voice button is held.
+
+## ADB authorization: why it used to ask again and again
+
+Three bugs combined to make the TV's "Allow USB debugging?" dialog appear over and over:
+
+1. **Fresh connections for every operation.** Earlier builds opened a new ADB connection for the app list, each Wi-Fi/Bluetooth tap, each app launch and every now-playing poll.
+2. **Unstable key.** The ADB key was the per-TV TLS pairing identity, so re-pairing a TV (or a different paired entry) generated a new RSA key that the TV had never seen.
+3. **Wrong signature on reconnect.** The handshake signed the TV's 20-byte `AUTH_TOKEN` with `SHA1withRSA`, which hashes the token a second time. Android's `adbd` treats the token as the digest itself and expects `DigestInfo(SHA-1) || token` signed with PKCS#1 v1.5. Because the signature never verified, every reconnect was rejected even though the key was already authorised, so the client sent the public key again and the TV showed the approval dialog again.
+
+The current build fixes the root cause:
+
+1. A **dedicated persistent ADB RSA-2048 key** (`AdbIdentityStore`) is generated once, encrypted with AES-256-GCM under Android Keystore and reused for every ADB connection across launches and re-pairing.
+2. **`AdbAuthSigner`** builds the exact SHA-1 `DigestInfo` with the raw token as the digest and signs it with `RSA/ECB/PKCS1Padding`. A golden-vector unit test checks a signature captured from a real Google `adb` handshake, and the app's own key was verified against the real TV: after one approval, reconnects (including after an app restart) are accepted by signature with no dialog.
+3. **`AdbConnectionManager`** owns one authenticated socket per TV, serialises commands with a mutex and reuses the connection for every feature.
+4. The handshake sends the public key once and waits for the TV's answer; it never re-sends the key to re-trigger the dialog. If the TV genuinely declines, the client stops and asks you to try again.
+5. On a dropped connection the manager reconnects with the saved key and retries the command once.
+6. State transitions, key fingerprint and errors are logged (`SmartTvRemoteAdb`) and surfaced in Settings → TV debugging bridge.
+
+The TV still shows its normal debugging approval dialog the first time you use an ADB feature; the app does not hide or bypass it. After you choose **Always allow from this computer**, later connections present the same key and a valid signature, so the TV does not prompt again.
+
+## Verified on a real TV
+
+Test setup: the debug APK installed on a **Pixel 6 Pro emulator (Android 13, API 33)** paired over the LAN to a real **Acer R10G Google TV (Android 14, Remote Service 6.9.906821247, features bitmask 639)**. Verification used the TV's own UI/audio state and `dumpsys` output via read-only adb inspection, not the app's own claims.
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| Pairing with real TV code | **Verified** | TV displayed a 6-character code; entering it in the app completed pairing, pinned the cert and connected. |
+| Control TLS handshake + feature negotiation | **Verified** | Connected; Settings showed features `ping, key, ime, voice, power, volume, app_link`, handshake ~455 ms. |
+| Real-time TV state | **Verified** | App showed volume matching the TV audio stream and device info `R10G / MOKA / Android 14 / 6.9.906821247`. |
+| Volume up / Mute / Unmute | **Verified** | Presses in the app changed the TV's stream volume and mute state; app updated to match. |
+| D-pad, OK, Back, Home | **Verified** | TV focus moved with D-pad presses, OK activated the focused item, Back dismissed a chooser, Home returned to the launcher. |
+| Touchpad swipe | **Verified** | Swipe right moved TV focus from card 1 to card 2. |
+| Persistence & reconnect | **Verified** | Closing/relaunching the app kept the paired TV and reconnected to the live TV. |
+| ADB app list | **Verified** | Loaded 54 real launcher apps from the TV over port 5555 and launched apps from the list. |
+| One persistent ADB key + shared connection | **Verified on real TV** | After one approval with "Always allow from this computer", an app restart reconnected using the saved key (`BF:E8:C0:…`), `adbd` accepted the signature (`CNXN accepted, authPrompt=false`) with no TV dialog, and the app list reused the same socket (one connect for the whole process). |
+| Wi-Fi / Bluetooth shortcuts | **Verified** | Opened the TV's `NetworkActivity` and Bluetooth settings via ADB shell intents. |
+| Music now-playing strip | **Verified** | Showed the real title/state reported by the TV's media session; no progress bar was shown because the TV didn't publish a duration. |
+| Volume/Channel rocker haptics | **Verified on device** | Press-time send and haptic tick per step; volume changed 20 → 21 after one Volume Up tap on the real TV. |
+| Keyboard text entry | Implemented, not yet verified end-to-end on the test TV | Needs a focused TV text field; protocol frames match captured golden vectors and unit tests. |
+| Voice hold-to-talk | Implemented, not verified end-to-end on the test TV | Earlier `KEYCODE_SEARCH` probe did not trigger `remote_voice_begin` on the observed screen; app surfaces a timeout message. |
+| App deep links | Implemented, TV-dependent | The test TV returned `remote_error` for several tested links; the app shows the TV's error. Store fallback links and custom links are available. |
+| Power key | Implemented, not exercised | Deliberately not pressed during verification to avoid powering off the test TV; wire format covered by unit tests. |
+| mDNS discovery | Implemented, not verified against the real TV | The emulator's NAT does not carry mDNS to the LAN; the app's subnet scan ran and reported `10.0.2.0/24` with no TV. Manual IP was used for the real pairing. |
+| Subnet scan | Verified on emulator network | Scanned `10.0.2.0/24` on port 6467 and reported the honest "nothing answered" result. |
+| Themes, Settings, Apps screens | Verified on emulator | Light/dark/system switch, switches, paired-TV management, diagnostics and capabilities cards render and work. |
+
+Unsupported or limited (and surfaced honestly in the UI/Settings):
+
+- Waking a TV that is fully powered off, or volume control while it is in deep standby.
+- Now-playing title/position/duration in the Remote Service protocol itself (the Music strip relies on opt-in ADB and shows only fields the TV actually reports; a progress bar appears only when both position and duration are published).
+- Casting/mirroring or a real pointer/cursor.
+- QR-code pairing for third-party clients (the Remote Service only offers the 6-character code flow).
+- Client-initiated keep-alive pings (real TVs answer them with `remote_error` and close the socket - the app never sends them).
+- Listing installed apps or opening TV settings without enabling developer debugging (ADB) on the TV.
+
+## Build
+
+Requirements:
+
+- JDK 17 (the build fails on JDK 8; set `JAVA_HOME` to JDK 17)
+- Android SDK with Platform 34 and Build-Tools (set `ANDROID_HOME` or `local.properties` `sdk.dir`)
+- Gradle wrapper included (Gradle 8.4, AGP 8.1.4, Kotlin 1.9.22, Compose compiler 1.5.8)
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
+.\gradlew.bat :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+.\gradlew.bat :app:testDebugUnitTest    # 101 JVM unit tests
+.\gradlew.bat :app:assembleRelease      # app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+- `minSdk 26` (Android 8.0), `targetSdk 34`, `compileSdk 34`.
+- The debug build uses application id `com.smarttvremote.app.debug`; release uses `com.smarttvremote.app`.
+- The release build enables R8 minification and resource shrinking and is unsigned; sign it with your own keystore before installing. For personal sideloading, the debug APK is ready to install as-is.
+- A ready-to-install debug APK is included at [`dist/smart-tv-remote-debug.apk`](dist/smart-tv-remote-debug.apk).
+
+Install on a phone:
+
+```bash
+adb install -r dist/smart-tv-remote-debug.apk
+```
+
+## Tests
+
+`.\gradlew.bat :app:testDebugUnitTest` runs 101 JVM tests (12 suites):
+
+- **Wire codec** (`ProtoWireTest`): varints across boundaries, canonical field encodings, unknown fields (fixed32/fixed64), malformed/truncated payload rejection, framing.
+- **Protocol golden vectors** (`ProtocolVectorsTest`): pairing request/options/configuration/secret frames, pairing hash vector (including check-byte validation), remote configure/set-active/ping/key/text/app-link/voice frames captured from a real TV, and decoding of real TV messages (configure, set-active, start, ping, volume level, IME key inject, IME show/batch edit, voice begin, remote error, unknown fields).
+- **Client identity** (`ClientIdentityTest`): RSA-2048 self-signed certificate parses/verifies, subject/SAN sanitisation, key/cert codec round-trip and corruption handling.
+- **ADB public key** (`AdbPublicKeyTest`): 524-byte `RSAPublicKey` struct layout, Montgomery values, comment sanitisation, MD5 fingerprint matching the TV's `last_key_received`.
+- **ADB challenge signature** (`AdbAuthSignerTest`): the token goes into the SHA-1 `DigestInfo` unhashed (not double-hashed), a signature captured from a real Google `adb` handshake decrypts to the expected block, and freshly signed tokens verify with the public key.
+- **Transport** (`FrameReaderTest`): varint-length framing across arbitrary read chunk sizes, truncation, oversized frames.
+- **Subnet scan math** (`SubnetMathTest`): /24, wider-than-/24 clamping, /25, /30, /31, /32, network-address input.
+- **Persistence & catalog** (`DeviceJsonTest`, `AppCatalogTest`): JSON round-trip, corrupt/missing field handling, list cap, theme wire values, catalog completeness and link formats.
+- **TV apps & now-playing parsers** (`TvAppsTest`, `TvNowPlayingTest`): launcher query parsing, label heuristics, media-session dump parsing (VLC/SmartTube samples, playing/paused/stopped, multi-session preference, missing duration, unicode/commas in titles).
+- **Quality score** (`QualityScoreTest`): handshake thresholds, reconnect/failure penalties, caps, grade labels.
+
+## Project structure
+
+```
+app/src/main/java/com/smarttvremote/app/
+  protocol/    Hand-rolled protobuf wire codec + pairing/remote message codecs
+  security/    Client RSA key + X.509 cert generation, codec, Keystore AES-GCM sealing,
+               per-TV TLS identity vault, persistent dedicated ADB identity store
+  network/     Framed TLS sockets, cert pinning, pairing client, remote client, NSD discovery,
+               subnet scanner, ADB client + AdbAuthSigner, shared AdbConnectionManager, diagnostics logging
+  data/        Paired device model + DataStore repository + JSON codec + app catalog
+               + TV app/now-playing parsers
+  connection/  ConnectionManager (lifecycle, reconnect, commands, voice, metrics), models,
+               quality score, TvAppsManager, TvNowPlayingManager
+  di/          AppContainer wiring
+  ui/          Compose screens (Home, Pairing, Remote/Touchpad/Music, Apps, Settings),
+               keyboard dialog, Lucide stroke icons, ViewModel, theme
+  MainActivity.kt / RemoteApp.kt
+app/src/test/  JVM unit tests (see above)
+docs/          Protocol notes, feature-support matrix, screenshots
+dist/          Ready-to-install debug APK
+licenses/      SIL OFL 1.1 texts for the bundled Inter and Manrope fonts
+```
+
+## Documentation
+
+- [Protocol notes](docs/PROTOCOL.md) - ports, pairing, remote handshake, message field map, key direction model, voice, ADB bridge, quirks discovered on real hardware.
+- [Feature support & limits](docs/FEATURE_SUPPORT.md) - per-feature behaviour, verification status and protocol limits.
+
+## Privacy & security summary
+
+- Keys: per-TV RSA-2048 keypair generated on the phone for TLS pairing; a separate persistent RSA-2048 keypair for the ADB debugging bridge. Private keys are encrypted at rest with AES-256-GCM under an Android Keystore key; stored only in app-private storage; never leave the phone except as TLS client authentication or the ADB public key/signature.
+- TV trust: first pairing accepts the TV's self-signed certificate (that is how the protocol works), then pins its SHA-256 fingerprint for every later connection. A changed certificate is reported as `Certificate changed` and the connection is refused.
+- Transport: TLS 1.2/1.3 with the client certificate; hostname verification is disabled because Android TV presents a self-signed certificate without a matching hostname, and pinning replaces it.
+- Network: local network only; no cleartext traffic (`usesCleartextTraffic=false`), no analytics, no ads, no accounts, backup disabled.
+- Microphone: opened only while the hold-to-talk button is pressed and immediately released.
+- ADB: only used for opt-in features (app list, launch, Wi-Fi/Bluetooth shortcuts, now-playing). Uses the same local network and the TV's own debugging authorization; no shell commands run until you trigger a feature and approve the TV's prompt.
+
+## Credits
+
+- Protocol behaviour follows AOSP's `google-tv-pairing-protocol` and `remotemessage.proto` definitions and was cross-checked against real Acer R10G / Google TV traffic and the open-source `androidtv-remote` / Home Assistant Android TV Remote integration conventions.
+- Inter font by Rasmus Andersson, licensed under the SIL Open Font License 1.1 (`licenses/OFL-Inter.txt`).
+- Manrope font (legacy resource) by Mikhail Sharanda, licensed under the SIL Open Font License 1.1 (`licenses/OFL-Manrope.txt`).

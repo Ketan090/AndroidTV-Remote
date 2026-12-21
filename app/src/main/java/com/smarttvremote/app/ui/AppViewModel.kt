@@ -1,0 +1,691 @@
+package com.smarttvremote.app.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.smarttvremote.app.RemoteApp
+import com.smarttvremote.app.connection.ConnectionState
+import com.smarttvremote.app.connection.MessageTone
+import com.smarttvremote.app.connection.QualityScore
+import com.smarttvremote.app.connection.TvAppsState
+import com.smarttvremote.app.connection.TvNowPlayingState
+import com.smarttvremote.app.connection.TvSettingsTarget
+import com.smarttvremote.app.connection.UiMessage
+import com.smarttvremote.app.data.PairedDevice
+import com.smarttvremote.app.data.RemoteLayout
+import com.smarttvremote.app.data.ThemeMode
+import com.smarttvremote.app.data.TvApp
+import com.smarttvremote.app.network.DiscoveredTv
+import com.smarttvremote.app.network.PairingClient
+import com.smarttvremote.app.network.PairingException
+import com.smarttvremote.app.network.PairingPrompt
+import com.smarttvremote.app.network.ScanUpdate
+import com.smarttvremote.app.network.WrongPairingCodeException
+import com.smarttvremote.app.security.ClientIdentity
+import com.smarttvremote.app.security.ClientIdentityFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Pairing(val host: String, val suggestedName: String?) : Screen
+    data object Remote : Screen
+    data object Apps : Screen
+    data object Settings : Screen
+}
+
+enum class PairingPhase { CONNECTING, AWAITING_CODE, VERIFYING, SUCCESS, FAILED }
+
+data class PairingUi(
+    val host: String,
+    val suggestedName: String?,
+    val phase: PairingPhase,
+    val serverName: String? = null,
+    val error: String? = null,
+    val canRetryConnection: Boolean = false,
+)
+
+sealed interface ScanUi {
+    data object Idle : ScanUi
+    data class Running(
+        val label: String,
+        val scanned: Int,
+        val total: Int,
+        val found: List<String>,
+    ) : ScanUi
+
+    data class Done(val label: String, val found: List<String>) : ScanUi
+    data class Error(val message: String) : ScanUi
+}
+
+/**
+ * App-level state holder: navigation, pairing workflow, discovery lifetime and
+ * pass-through to [com.smarttvremote.app.connection.ConnectionManager].
+ */
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val container = (application as RemoteApp).container
+
+    val devices: StateFlow<List<PairedDevice>> = container.connection.devices
+    val settings = container.connection.settings
+    val connection: StateFlow<ConnectionState> = container.connection.connection
+    val tvState = container.connection.tvState
+    val voice = container.connection.voice
+    val metrics = container.connection.metrics
+    val tvApps: StateFlow<TvAppsState> = container.tvApps.state
+    val nowPlaying: StateFlow<TvNowPlayingState> = container.nowPlaying.state
+    val adbState = container.adbConnection.state
+    val adbLogs = container.adbConnection.logs
+    val adbKeyFingerprint = container.adbConnection.keyFingerprint
+    val activeDeviceId = container.connection.activeDeviceId
+    val discovered: StateFlow<List<DiscoveredTv>> = container.discovery.results
+    val scanning = container.discovery.scanning
+
+    val activeDevice: StateFlow<PairedDevice?> =
+        combine(devices, activeDeviceId) { list, id ->
+            list.firstOrNull { it.id == id }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _backStack = MutableStateFlow<List<Screen>>(listOf(Screen.Home))
+    val backStack: StateFlow<List<Screen>> = _backStack.asStateFlow()
+
+    private val _pairing = MutableStateFlow<PairingUi?>(null)
+    val pairing: StateFlow<PairingUi?> = _pairing.asStateFlow()
+
+    private val _scanState = MutableStateFlow<ScanUi>(ScanUi.Idle)
+    val scanState: StateFlow<ScanUi> = _scanState.asStateFlow()
+
+    private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 32)
+    val messages: SharedFlow<UiMessage> = _messages.asSharedFlow()
+    private val messageIds = AtomicLong()
+
+    /** Whether the TV keyboard box is open on the phone. */
+    private val _keyboardOpen = MutableStateFlow(false)
+    val keyboardOpen: StateFlow<Boolean> = _keyboardOpen.asStateFlow()
+
+    private var pairingClient: PairingClient? = null
+    private var pairingPrompt: PairingPrompt? = null
+    private var pairingIdentity: ClientIdentity? = null
+    private var pairingJob: Job? = null
+    private var pairingReplaceDeviceId: String? = null
+
+    private var scanJob: Job? = null
+    private var discoveryRunning = false
+    private var foreground = false
+    private var nowPlayingWanted = false
+
+    init {
+        viewModelScope.launch {
+            container.connection.messages.collect { _messages.emit(it) }
+        }
+        viewModelScope.launch {
+            container.discovery.errors.collect { show(it, MessageTone.ERROR) }
+        }
+        // Open the keyboard box whenever the TV asks for text input
+        // (remote_ime_show_request) while connected.
+        viewModelScope.launch {
+            container.connection.tvState
+                .map { it.imeShowRequestSeq }
+                .distinctUntilChanged()
+                .collect { seq -> if (seq > 0L) _keyboardOpen.value = true }
+        }
+    }
+
+    fun openKeyboard() {
+        _keyboardOpen.value = true
+    }
+
+    fun closeKeyboard() {
+        _keyboardOpen.value = false
+    }
+
+    // ------------------------------------------------------------------
+    // Lifecycle and navigation
+    // ------------------------------------------------------------------
+
+    fun onForeground() {
+        foreground = true
+        container.connection.onForeground()
+        syncDiscovery()
+        if (nowPlayingWanted) startNowPlayingInternal()
+    }
+
+    fun onBackground() {
+        foreground = false
+        container.discovery.stop()
+        discoveryRunning = false
+        val ui = _pairing.value
+        if (ui != null && ui.phase != PairingPhase.SUCCESS) {
+            pairingClient?.close()
+            pairingClient = null
+            pairingJob?.cancel()
+            pairingJob = null
+            _pairing.update {
+                it?.copy(
+                    phase = PairingPhase.FAILED,
+                    error = "Pairing stopped because the app left the foreground. Try again.",
+                    canRetryConnection = true,
+                )
+            }
+        }
+        container.tvApps.cancelLoad()
+        container.tvApps.cancelSettings()
+        container.nowPlaying.stop()
+        container.adbConnection.close()
+        container.connection.onBackground()
+    }
+
+    fun navigate(screen: Screen) {
+        if (_backStack.value.lastOrNull() == screen) return
+        _backStack.value = _backStack.value + screen
+        syncDiscovery()
+    }
+
+    fun back() {
+        val current = _backStack.value.lastOrNull() ?: return
+        if (current is Screen.Pairing) {
+            cancelPairing()
+            return
+        }
+        if (_backStack.value.size > 1) {
+            _backStack.value = _backStack.value.dropLast(1)
+            syncDiscovery()
+        }
+    }
+
+    fun goHome() {
+        _backStack.value = listOf(Screen.Home)
+        syncDiscovery()
+    }
+
+    fun openSettings() {
+        navigate(Screen.Settings)
+    }
+
+    fun openApps() {
+        navigate(Screen.Apps)
+    }
+
+    fun openRemote(deviceId: String) {
+        navigate(Screen.Remote)
+        container.connection.connect(deviceId)
+    }
+
+    fun openActiveRemote() {
+        val id = activeDeviceId.value ?: devices.value.firstOrNull()?.id
+        if (id == null) {
+            show("Pair a TV first.", MessageTone.INFO)
+            return
+        }
+        openRemote(id)
+    }
+
+    fun retryConnection() {
+        container.connection.retry()
+    }
+
+    fun disconnectAndGoHome() {
+        container.connection.disconnect()
+        goHome()
+    }
+
+    fun pairAgainForActive() {
+        val device = activeDevice.value ?: devices.value.firstOrNull()
+        if (device == null) {
+            show("Pair a TV first.", MessageTone.INFO)
+            return
+        }
+        startPairing(device.host, device.name, replaceDeviceId = device.id)
+    }
+
+    // ------------------------------------------------------------------
+    // Pairing
+    // ------------------------------------------------------------------
+
+    fun startPairing(rawHost: String, suggestedName: String? = null, replaceDeviceId: String? = null) {
+        val host = normalizeHost(rawHost)
+        if (host == null) {
+            show("Enter the TV's IP address or host name.", MessageTone.ERROR)
+            return
+        }
+        pairingJob?.cancel()
+        pairingClient?.close()
+        pairingClient = null
+        pairingPrompt = null
+        pairingIdentity = null
+        pairingReplaceDeviceId = replaceDeviceId
+        _pairing.value = PairingUi(
+            host = host,
+            suggestedName = suggestedName,
+            phase = PairingPhase.CONNECTING,
+        )
+        if (_backStack.value.lastOrNull() != Screen.Pairing(host, suggestedName)) {
+            navigate(Screen.Pairing(host, suggestedName))
+        }
+
+        pairingJob = viewModelScope.launch {
+            try {
+                val identity = withContext(Dispatchers.Default) {
+                    ClientIdentityFactory.create(container.phoneName)
+                }
+                ensureActive()
+                pairingIdentity = identity
+                val client = PairingClient(host, container.phoneName, identity)
+                pairingClient = client
+                val prompt = client.start()
+                ensureActive()
+                pairingPrompt = prompt
+                _pairing.update {
+                    it?.copy(
+                        phase = PairingPhase.AWAITING_CODE,
+                        serverName = prompt.serverName,
+                        error = null,
+                        canRetryConnection = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: PairingException) {
+                _pairing.update {
+                    it?.copy(
+                        phase = PairingPhase.FAILED,
+                        error = e.message,
+                        canRetryConnection = true,
+                    )
+                }
+            } catch (e: Exception) {
+                _pairing.update {
+                    it?.copy(
+                        phase = PairingPhase.FAILED,
+                        error = "Pairing failed: ${e.message ?: "unexpected error"}",
+                        canRetryConnection = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun submitPairingCode(rawCode: String) {
+        val ui = _pairing.value ?: return
+        if (ui.phase != PairingPhase.AWAITING_CODE) return
+        val code = rawCode.trim().uppercase().replace(" ", "").replace("-", "")
+        if (code.length != 6 || code.any { it !in HEX_CHARS }) {
+            _pairing.update {
+                it?.copy(error = "Enter the six-character code shown on the TV.")
+            }
+            return
+        }
+        val client = pairingClient
+        val identity = pairingIdentity
+        val prompt = pairingPrompt
+        if (client == null || identity == null || prompt == null) {
+            _pairing.update {
+                it?.copy(
+                    phase = PairingPhase.FAILED,
+                    error = "The pairing session ended. Start again.",
+                    canRetryConnection = true,
+                )
+            }
+            return
+        }
+
+        _pairing.update { it?.copy(phase = PairingPhase.VERIFYING, error = null) }
+        viewModelScope.launch {
+            try {
+                client.submitCode(code)
+            } catch (e: WrongPairingCodeException) {
+                _pairing.update {
+                    it?.copy(phase = PairingPhase.AWAITING_CODE, error = e.message)
+                }
+                return@launch
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: PairingException) {
+                _pairing.update {
+                    it?.copy(
+                        phase = PairingPhase.FAILED,
+                        error = e.message,
+                        canRetryConnection = true,
+                    )
+                }
+                return@launch
+            } catch (e: Exception) {
+                _pairing.update {
+                    it?.copy(
+                        phase = PairingPhase.FAILED,
+                        error = "The pairing couldn't be completed: ${e.message ?: "unknown error"}",
+                        canRetryConnection = true,
+                    )
+                }
+                return@launch
+            }
+
+            // Pairing succeeded. Save the identity and TV before connecting.
+            val deviceId = pairingReplaceDeviceId
+                ?: UUID.randomUUID().toString().replace("-", "")
+            val now = System.currentTimeMillis()
+            val name = ui.serverName?.takeIf { it.isNotBlank() }
+                ?: ui.suggestedName
+                ?: "Android TV"
+            try {
+                withContext(Dispatchers.IO) { container.vault.save(deviceId, identity) }
+                container.repository.upsert(
+                    PairedDevice(
+                        id = deviceId,
+                        name = name,
+                        host = ui.host,
+                        pinSha256 = prompt.serverPinSha256,
+                        pairedAt = now,
+                        lastConnectedAt = now,
+                    ),
+                )
+                container.repository.setLastDeviceId(deviceId)
+                _pairing.update { it?.copy(phase = PairingPhase.SUCCESS, error = null) }
+                delay(650)
+                if (_backStack.value.lastOrNull() !is Screen.Pairing) return@launch
+                pairingClient = null
+                pairingPrompt = null
+                pairingIdentity = null
+                _pairing.value = null
+                _backStack.value = listOf(Screen.Home, Screen.Remote)
+                if (foreground) container.connection.connect(deviceId)
+            } catch (e: Exception) {
+                _pairing.update {
+                    it?.copy(
+                        phase = PairingPhase.FAILED,
+                        error = "The TV was paired, but the credentials couldn't be saved: ${e.message ?: "storage error"}",
+                        canRetryConnection = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryPairing() {
+        val ui = _pairing.value ?: return
+        startPairing(ui.host, ui.suggestedName, pairingReplaceDeviceId)
+    }
+
+    fun cancelPairing() {
+        pairingJob?.cancel()
+        pairingJob = null
+        pairingClient?.close()
+        pairingClient = null
+        pairingPrompt = null
+        pairingIdentity = null
+        pairingReplaceDeviceId = null
+        _pairing.value = null
+        if (_backStack.value.lastOrNull() is Screen.Pairing) {
+            _backStack.value = _backStack.value.dropLast(1)
+            syncDiscovery()
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Discovery and subnet scan
+    // ------------------------------------------------------------------
+
+    fun startSubnetScan() {
+        scanJob?.cancel()
+        _scanState.value = ScanUi.Running("", 0, 0, emptyList())
+        scanJob = viewModelScope.launch {
+            container.scanner.scan().collect { update ->
+                when (update) {
+                    is ScanUpdate.Progress -> {
+                        _scanState.value = ScanUi.Running(
+                            update.label,
+                            update.scanned,
+                            update.total,
+                            update.found,
+                        )
+                    }
+
+                    is ScanUpdate.Completed -> {
+                        _scanState.value = ScanUi.Done(update.label, update.found)
+                    }
+
+                    is ScanUpdate.Failed -> {
+                        _scanState.value = ScanUi.Error(update.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelSubnetScan() {
+        scanJob?.cancel()
+        scanJob = null
+        _scanState.value = ScanUi.Idle
+    }
+
+    fun pairWithFoundHost(host: String) {
+        startPairing(host)
+    }
+
+    /** Restarts mDNS discovery from scratch (used by Refresh on Home). */
+    fun restartDiscovery() {
+        if (!foreground) return
+        container.discovery.stop()
+        container.discovery.start(settings.value.showOtherDevices)
+        discoveryRunning = true
+    }
+
+    private fun syncDiscovery() {
+        val shouldRun = foreground && _backStack.value.lastOrNull() is Screen.Home
+        if (shouldRun) {
+            container.discovery.start(settings.value.showOtherDevices)
+            discoveryRunning = true
+        } else if (discoveryRunning) {
+            container.discovery.stop()
+            discoveryRunning = false
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Settings
+    // ------------------------------------------------------------------
+
+    fun setTheme(mode: ThemeMode) {
+        viewModelScope.launch { container.repository.updateSettings { it.copy(themeMode = mode) } }
+    }
+
+    fun setRemoteLayout(layout: RemoteLayout) {
+        viewModelScope.launch { container.repository.updateSettings { it.copy(remoteLayout = layout) } }
+    }
+
+    fun setHaptics(enabled: Boolean) {
+        viewModelScope.launch { container.repository.updateSettings { it.copy(hapticsEnabled = enabled) } }
+    }
+
+    fun setAutoReconnect(enabled: Boolean) {
+        viewModelScope.launch { container.repository.updateSettings { it.copy(autoReconnect = enabled) } }
+    }
+
+    fun setShowOtherDevices(enabled: Boolean) {
+        viewModelScope.launch {
+            container.repository.updateSettings { it.copy(showOtherDevices = enabled) }
+            if (foreground && _backStack.value.lastOrNull() is Screen.Home) {
+                container.discovery.stop()
+                container.discovery.start(enabled)
+                discoveryRunning = true
+            }
+        }
+    }
+
+    fun forgetDevice(deviceId: String) {
+        val wasActive = container.connection.activeDeviceId.value == deviceId
+        container.connection.forgetDevice(deviceId)
+        if (wasActive && _backStack.value.lastOrNull() !is Screen.Home) {
+            goHome()
+        }
+    }
+
+    fun forgetAllDevices() {
+        container.connection.forgetAllDevices()
+        goHome()
+    }
+
+    // ------------------------------------------------------------------
+    // Remote commands
+    // ------------------------------------------------------------------
+
+    fun keyDown(code: Int) = container.connection.keyDown(code)
+
+    fun keyUp(code: Int) = container.connection.keyUp(code)
+
+    fun keyTap(code: Int) = container.connection.keyTap(code)
+
+    fun sendText(text: String): Boolean = container.connection.sendText(text)
+
+    fun launchApp(link: String): Boolean = container.connection.launchApp(link)
+
+    // ------------------------------------------------------------------
+    // TV apps (ADB debugging bridge)
+    // ------------------------------------------------------------------
+
+    fun loadTvApps() {
+        val device = activeDevice.value ?: devices.value.firstOrNull()
+        if (device == null) {
+            show("Pair a TV first.", MessageTone.INFO)
+            return
+        }
+        container.tvApps.load(device)
+    }
+
+    fun cancelTvAppsLoad() = container.tvApps.cancelLoad()
+
+    fun launchTvApp(app: TvApp) {
+        val device = activeDevice.value ?: devices.value.firstOrNull()
+        if (device == null) {
+            show("Pair a TV first.", MessageTone.INFO)
+            return
+        }
+        container.tvApps.launch(
+            device = device,
+            app = app,
+            onWaitingForApproval = {
+                show("Approve debugging on the TV to open ${app.label}.", MessageTone.INFO)
+            },
+        ) { ok, message ->
+            show(message, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
+        }
+    }
+
+    fun openTvSettings(target: TvSettingsTarget) {
+        val device = activeDevice.value ?: devices.value.firstOrNull()
+        if (device == null) {
+            show("Pair a TV first.", MessageTone.INFO)
+            return
+        }
+        container.tvApps.openSettings(
+            device = device,
+            target = target,
+            onWaitingForApproval = {
+                show("Approve the debugging prompt on the TV to open ${target.label} settings.", MessageTone.INFO)
+            },
+            onResult = { ok, message ->
+                show(message, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
+            },
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Now playing (read over the TV debugging bridge while Music is open)
+    // ------------------------------------------------------------------
+
+    fun startNowPlayingWatch() {
+        nowPlayingWanted = true
+        startNowPlayingInternal()
+    }
+
+    fun stopNowPlayingWatch() {
+        nowPlayingWanted = false
+        container.nowPlaying.stop()
+    }
+
+    fun connectNowPlaying() {
+        val device = activeDevice.value ?: devices.value.firstOrNull()
+        if (device == null) {
+            show("Pair a TV first.", MessageTone.INFO)
+            return
+        }
+        nowPlayingWanted = true
+        container.nowPlaying.connect(device)
+    }
+
+    fun retryNowPlaying() = connectNowPlaying()
+
+    private fun startNowPlayingInternal() {
+        if (!nowPlayingWanted || !foreground) return
+        val device = activeDevice.value ?: devices.value.firstOrNull()
+        if (device == null) {
+            container.nowPlaying.stop()
+            return
+        }
+        val approved = settings.value.adbApprovedDeviceId == device.id
+        container.nowPlaying.watch(device, approved)
+    }
+
+    fun voiceDown() = container.connection.voiceDown()
+
+    fun voiceUp() = container.connection.voiceUp()
+
+    fun qualityGrade() = QualityScore.grade(metrics.value)
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    fun show(text: String, tone: MessageTone = MessageTone.INFO) {
+        _messages.tryEmit(UiMessage(messageIds.incrementAndGet(), text, tone))
+    }
+
+    private fun normalizeHost(raw: String): String? {
+        var host = raw.trim()
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .trimEnd('/')
+        host = host.substringBefore('/')
+        if (host.count { it == ':' } == 1) {
+            val maybePort = host.substringAfter(':').toIntOrNull()
+            if (maybePort != null) host = host.substringBefore(':')
+        }
+        return host.takeIf { it.isNotBlank() && it.length <= 253 }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        pairingClient?.close()
+        pairingClient = null
+        scanJob?.cancel()
+        container.discovery.stop()
+        container.tvApps.cancelLoad()
+        container.tvApps.cancelSettings()
+        container.nowPlaying.stop()
+        container.adbConnection.close()
+        container.connection.onBackground()
+    }
+
+    private companion object {
+        const val HEX_CHARS = "0123456789ABCDEF"
+    }
+}

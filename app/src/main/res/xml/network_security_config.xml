@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- The app never performs cleartext HTTP. All TV traffic runs over TLS
+         (the Android TV Remote Service self-signed protocol), handled in
+         TlsContextFactory with explicit certificate pinning. -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

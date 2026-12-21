@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Monochrome Smart TV Remote mark: Wi-Fi arcs above a rounded remote with a
+  D-pad, Back/Mic/Menu keys and status dots. Single white ink on the adaptive
+  icon's dark background; holes are true transparency so the monochrome
+  launcher layer tints cleanly too.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Wi-Fi arcs -->
+    <path
+        android:pathData="M39,31.5 A18,18 0 0 1 69,31.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M43.5,35.5 A13.2,13.2 0 0 1 64.5,35.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M48.5,39.5 A8.2,8.2 0 0 1 59.5,39.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round" />
+
+    <!-- Remote body with camera dot, D-pad ring, three round keys and four dots cut out -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M44,43 H64 A8,8 0 0 1 72,51 V76 A8,8 0 0 1 64,84 H44 A8,8 0 0 1 36,76 V51 A8,8 0 0 1 44,43 Z
+            M54,45.75 A0.95,0.95 0 1 0 54,47.65 A0.95,0.95 0 1 0 54,45.75 Z
+            M54,48.4 A9.6,9.6 0 1 0 54,67.6 A9.6,9.6 0 1 0 54,48.4 Z
+            M43.8,70.7 A3.1,3.1 0 1 0 43.8,76.9 A3.1,3.1 0 1 0 43.8,70.7 Z
+            M54,70.7 A3.1,3.1 0 1 0 54,76.9 A3.1,3.1 0 1 0 54,70.7 Z
+            M64.2,70.7 A3.1,3.1 0 1 0 64.2,76.9 A3.1,3.1 0 1 0 64.2,70.7 Z
+            M48.3,78.8 A0.8,0.8 0 1 0 48.3,80.4 A0.8,0.8 0 1 0 48.3,78.8 Z
+            M52.1,78.8 A0.8,0.8 0 1 0 52.1,80.4 A0.8,0.8 0 1 0 52.1,78.8 Z
+            M55.9,78.8 A0.8,0.8 0 1 0 55.9,80.4 A0.8,0.8 0 1 0 55.9,78.8 Z
+            M59.7,78.8 A0.8,0.8 0 1 0 59.7,80.4 A0.8,0.8 0 1 0 59.7,78.8 Z" />
+
+    <!-- D-pad centre key -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,53.9 A4.1,4.1 0 1 0 54,62.1 A4.1,4.1 0 1 0 54,53.9 Z" />
+
+    <!-- D-pad direction chevrons -->
+    <path
+        android:pathData="M52.2,52 L54,50.2 L55.8,52 M52.2,64 L54,65.8 L55.8,64 M51.8,56.2 L50,58 L51.8,59.8 M56.2,56.2 L58,58 L56.2,59.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Back key glyph -->
+    <path
+        android:pathData="M45.6,73.8 H42.3 M44,72.1 L42.3,73.8 L44,75.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.15"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Mic key glyph -->
+    <path
+        android:pathData="M53.2,72.2 A0.8,0.8 0 0 1 54.8,72.2 V73.6 A0.8,0.8 0 0 1 53.2,73.6 Z"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M51.9,73.4 A2.1,2.1 0 0 0 56.1,73.4 M54,75.5 V76.4"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.05"
+        android:strokeLineCap="round" />
+
+    <!-- Menu key glyph -->
+    <path
+        android:pathData="M62.7,72.5 H65.7 M62.7,73.8 H65.7 M62.7,75.1 H65.7"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round" />
+</vector>

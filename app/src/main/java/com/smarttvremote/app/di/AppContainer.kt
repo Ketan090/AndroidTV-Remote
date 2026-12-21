@@ -1,0 +1,84 @@
+package com.smarttvremote.app.di
+
+import android.content.Context
+import android.os.Build
+import com.smarttvremote.app.BuildConfig
+import com.smarttvremote.app.connection.ConnectionManager
+import com.smarttvremote.app.connection.TvAppsManager
+import com.smarttvremote.app.connection.TvNowPlayingManager
+import com.smarttvremote.app.data.DeviceRepository
+import com.smarttvremote.app.network.DiscoveryManager
+import com.smarttvremote.app.network.AdbConnectionManager
+import com.smarttvremote.app.network.SubnetScanner
+import com.smarttvremote.app.security.AdbIdentityStore
+import com.smarttvremote.app.security.IdentityVault
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Manual dependency graph. The app is small enough that a DI framework would
+ * add size without removing any real complexity.
+ */
+class AppContainer(context: Context) {
+
+    private val appContext = context.applicationContext
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val repository = DeviceRepository(appContext)
+    val vault = IdentityVault(appContext)
+    val connection = ConnectionManager(
+        context = appContext,
+        repository = repository,
+        vault = vault,
+        scope = scope,
+        clientVersion = BuildConfig.VERSION_NAME,
+    )
+    val discovery = DiscoveryManager(appContext, scope)
+    val scanner = SubnetScanner(appContext)
+
+    /**
+     * Name shown on the TV while pairing. Emulator model names are noisy, so
+     * they fall back to a neutral label.
+     */
+    val phoneName: String = Build.MODEL
+        .takeIf { it.isNotBlank() && !it.startsWith("sdk_") && !it.equals("unknown", true) }
+        ?: "Android phone"
+
+    private val adbKeyComment = "smarttvremote@" + phoneName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+    private val onAdbApproved: (String) -> Unit = { deviceId ->
+        scope.launch {
+            repository.updateSettings { it.copy(adbApprovedDeviceId = deviceId) }
+        }
+    }
+
+    /** Persistent ADB key pair, generated once and kept separate from TLS identities. */
+    private val adbIdentityStore = AdbIdentityStore(appContext)
+
+    /**
+     * Single shared ADB connection for the app list, settings shortcuts and
+     * now-playing strip. Keeping one connection and one persistent key means
+     * the TV's debugging approval dialog appears at most once.
+     */
+    val adbConnection = AdbConnectionManager(
+        identityStore = adbIdentityStore,
+        clientName = phoneName,
+        keyComment = adbKeyComment,
+        onApproved = onAdbApproved,
+    )
+
+    /** Lists and starts the TV's real apps over ADB (opt-in, no TV-side install). */
+    val tvApps = TvAppsManager(
+        session = adbConnection,
+        scope = scope,
+    )
+
+    /** Reads the TV's media session over ADB while the Music tab is open. */
+    val nowPlaying = TvNowPlayingManager(
+        session = adbConnection,
+        scope = scope,
+    )
+}
