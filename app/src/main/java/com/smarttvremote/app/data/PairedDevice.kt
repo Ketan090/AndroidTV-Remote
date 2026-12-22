@@ -37,10 +37,10 @@ enum class ThemeMode(val wire: String, val label: String) {
 
 /** Arrangement of the main remote controls. */
 enum class RemoteLayout(val wire: String, val label: String) {
-    /** D-pad first, volume and channel pills stacked to its right. */
+    /** D-pad first, volume and brightness pills stacked to its right. */
     STANDARD("standard", "Standard"),
 
-    /** Reference layout: volume left of the D-pad, channel on the right. */
+    /** Reference layout: volume left of the D-pad, brightness on the right. */
     EXACT("exact", "Exact");
 
     companion object {

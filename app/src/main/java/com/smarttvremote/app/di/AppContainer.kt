@@ -5,6 +5,7 @@ import android.os.Build
 import com.smarttvremote.app.BuildConfig
 import com.smarttvremote.app.connection.ConnectionManager
 import com.smarttvremote.app.connection.TvAppsManager
+import com.smarttvremote.app.connection.TvBrightnessManager
 import com.smarttvremote.app.connection.TvNowPlayingManager
 import com.smarttvremote.app.data.DeviceRepository
 import com.smarttvremote.app.network.DiscoveryManager
@@ -76,6 +77,12 @@ class AppContainer(context: Context) {
         scope = scope,
         contentResolver = appContext.contentResolver,
         installWorkDir = java.io.File(appContext.cacheDir, "tv-install"),
+    )
+
+    /** Reads the TV's panel brightness percentage over ADB while connected. */
+    val brightness = TvBrightnessManager(
+        session = adbConnection,
+        scope = scope,
     )
 
     /** Reads the TV's media session over ADB while the Music tab is open. */

@@ -22,12 +22,13 @@ own claims.
 | Real-time TV state | **Verified** | Volume/mute matched the TV; device info `R10G / MOKA / Android 14 / 6.9.906821247`. |
 | D-pad, OK, Back, Home | **Verified** | TV focus moved, OK activated, Back dismissed, Home returned to launcher. |
 | Volume up / Mute / Unmute | **Verified** | TV volume stream and mute state changed and the app updated to match. |
-| Channel rocker | Implemented | Sends `CHANNEL_UP`/`CHANNEL_DOWN` key codes with the same press/release model as volume. |
-| Volume / Channel rocker haptics | **Verified on device** | One detent tick per step; a single Volume Up tap changed TV volume 20 → 21. |
+| Brightness rocker | **Verified on device** | Replaces Channel in both layouts (left of D-pad in Exact, right of it in Standard). The TV's Remote Service ignored brightness key codes, so the rocker sends `KEYCODE_BRIGHTNESS_UP`/`DOWN` over the approved ADB bridge: `screen_brightness` 128 → 219 → 128, readout 50% → 86% → 50%. |
+| Volume / Brightness percentages | **Verified on device** | Volume percent comes from `RemoteSetVolumeLevel` (with an ADB music-stream fallback when the TV hasn't pushed a level); brightness percent is read from `settings get system screen_brightness`. Both rockers show their percentage in the centre, or `--` when unavailable. |
+| Volume / Brightness rocker haptics | **Verified on device** | One detent tick per step; volume changed on the real TV and the brightness change landed on the TV with the same tap. |
 | Touchpad swipe | **Verified** | Swipe right moved TV focus from card 1 to card 2. |
-| Touchpad tap / Back / Home / Play-Pause | **Verified** | Tap sends OK; dedicated buttons send their keys. |
+| Touchpad tap / Back / Home | **Verified** | Tap sends OK; Back and Home buttons send their keys. The separate play/pause button was removed from this section. |
 | Music media keys | **Verified** | Rewind, Previous, Play/Pause, Next, Forward and Stop send the standard Android TV media key codes. |
-| Music player overlay (seek bar with white dot, title, constant controls) | **Verified on emulator + real TV media data** | Overlay layout, tap/drag/D-pad seek steps with the always-visible white dot, live elapsed tick, `≈ ±Ns` readout and press/focus animations work on the emulator. Controls stay visible at all times. Seeking sends real left/right keys; absolute seek is not in the protocol. Filled bar/dot percentage appear only when the TV reports a duration (the test TV did not publish one for SmartTube/VLC/HDMI, so the dot rested at the centre with no fake fill). |
+| Music player overlay (seek bar with white dot, title, constant controls) | **Verified on emulator + real TV media data** | Overlay layout, tap/drag/D-pad seek, live elapsed tick and press/focus animations work on the emulator. Controls stay visible at all times. With a known duration, tapping/dragging jumps the TV exactly by reading SmartTube's on-screen seek-bar bounds via `uiautomator dump` and tapping the matching spot; other players fall back to real left/right key steps. Without a duration the dot rests at the start (00:00), the bar stays unfilled and no fake progress is drawn. No TV-screen backdrop or thumbnail is shown. |
 | ADB app list | **Verified** | Loaded 54 real launcher apps from the TV and launched apps from the list. |
 | APK install on TV (ADB sync v1 + `pm install -r`) | Implemented (opt-in ADB) | Copies the picked APK to cache, pushes it to `/data/local/tmp`, runs `pm install -r`, reports TV result/errors, cleans up and reloads the list. Requires the TV's install confirmation. |
 | App uninstall (`pm uninstall --user 0`) | Implemented (opt-in ADB) | Trash action with confirmation on non-protected rows; system/launcher/Settings/Remote Service/GMS packages are blocked. |
@@ -88,19 +89,24 @@ own claims.
 - **Client-initiated keep-alive pings.** Real TVs answer them with
   `remote_error` and close the socket, so the app never sends them.
 - **True playback progress for apps that publish no duration.** Android 14 TV
-  `dumpsys media_session` output on the test TV had no `duration` field; the
-  player overlay shows an always-visible white dot as a relative tap/drag seek
-  handle resting in the middle, keeps the bar unfilled, and shows "Duration not
-  reported" rather than inventing a percentage or a total time.
-- **Absolute seeking.** Remote Service v2 only accepts key events. Clicking or
-  dragging the overlay seek bar is translated into real left/right key taps
-  (about 10 seconds each for common TV players), with an `≈ ±Ns` readout.
-  Click-to-seek uses the TV-reported duration to pick the number of steps;
-  without a duration, tapping left/right of centre seeks back/forward.
-- **Rendering TV video on the phone.** The phone app cannot capture the TV's
-  HDMI/app video, so the rounded dark translucent player card mirrors the TV's
-  real media-session title, subtitle, state and timing rather than showing a
-  video feed or a thumbnail.
+  `dumpsys media_session` output had no `duration` field. For SmartTube the app
+  reads the player's own time labels and seek-bar bounds from the TV UI over
+  the approved debugging bridge to get the real total duration; when a player
+  exposes no duration at all, the white dot rests at the start (00:00), the bar
+  stays unfilled and the overlay says "Duration not reported" rather than
+  inventing a percentage or a total time.
+- **Absolute seeking.** Remote Service v2 only accepts key events. For
+  SmartTube the app taps the TV's own on-screen seek bar at the matching spot
+  (exact timestamp). Other players fall back to real left/right key taps
+  (about 10 seconds each, with an `≈ ±Ns` readout); without a duration the dot
+  rests at 00:00 and tapping left/right of centre seeks back/forward relatively.
+- **Rendering TV video or a real video/audio thumbnail on the phone.** The
+  Remote Service has no now-playing or artwork messages, `dumpsys media_session`
+  exposes no artwork, and SmartTube's app-private cache is not readable without
+  root. The phone therefore cannot generically obtain the actual video/audio
+  cover; the rounded dark player card mirrors the TV's real media-session
+  title, subtitle, state and timing with no TV-screen capture or fabricated
+  thumbnail.
 - **APK install, uninstall or app launching through Remote Service v2.** Not
   part of the protocol; these use the opt-in ADB bridge over port 5555.
 - **Legacy v1 remotes** (`_androidtvremote._tcp.`) and cast-only devices
@@ -114,14 +120,15 @@ own claims.
 - Inter variable font with an Apple-inspired minimalist layout: soft white /
   true-black backgrounds, light-grey surfaces, pale-blue highlights, pill
   buttons, rounded cards and a dependency-free Lucide-style stroke icon set.
-- Remote layout defaults to **Exact** (volume rocker left of the D-pad, channel
-  rocker right) and the Material theme is the default.
+- Remote layout defaults to **Exact** (volume rocker left of the D-pad,
+  brightness rocker right) and the Material theme is the default.
 - Music controls are hidden from the main Remote tab; they live in the Music
   tab next to Trackpad.
 - Custom app shortcuts (SmartTube, Open Browser, VLC, NetMirror by default) sit
   beside the Power button and can be reassigned to any installed TV app.
 - Quick actions use 2 × 3 soft light-grey rounded tiles with a centred icon and
   label, matching the supplied reference arrangement.
-- Monochrome adaptive launcher icon built from the supplied logo artwork.
+- New adaptive launcher icon: black Wi-Fi-arc / segmented-ring glyph on a white
+  rounded square, built from the supplied logo artwork.
 - Music overlay controls stay visible at all times; touch and D-pad/keyboard
   focus are supported.

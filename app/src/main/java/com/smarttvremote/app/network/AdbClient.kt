@@ -307,7 +307,18 @@ class AdbClient(
     }
 
     /** Runs a shell command through a `shell:` stream and returns its output. */
-    fun shell(command: String, timeoutMs: Long = SHELL_TIMEOUT_MS): String {
+    fun shell(command: String, timeoutMs: Long = SHELL_TIMEOUT_MS): String =
+        shellBytes(command, timeoutMs, MAX_OUTPUT_BYTES).toString(Charsets.UTF_8)
+
+    /**
+     * Runs a shell command and returns its raw stdout bytes (for binary output
+     * such as `screencap -p`), capped at [maxBytes].
+     */
+    fun shellBytes(
+        command: String,
+        timeoutMs: Long = SHELL_TIMEOUT_MS,
+        maxBytes: Int = MAX_BINARY_OUTPUT_BYTES,
+    ): ByteArray {
         require('\u0000' !in command) { "Shell command contains NUL" }
         val sock = socket
         val stream = input
@@ -332,7 +343,7 @@ class AdbClient(
                     A_OKAY -> Unit
 
                     A_WRTE -> if (packet.arg1 == localId) {
-                        if (output.size() + packet.data.size <= MAX_OUTPUT_BYTES) {
+                        if (output.size() + packet.data.size <= maxBytes) {
                             output.write(packet.data)
                         }
                         send(A_OKAY, localId, packet.arg0, EMPTY)
@@ -357,7 +368,7 @@ class AdbClient(
         } catch (e: java.io.IOException) {
             throw AdbException(AdbFailure.SHELL, "The debugging connection failed: ${e.message ?: "I/O error"}", e)
         }
-        return output.toString(Charsets.UTF_8.name())
+        return output.toByteArray()
     }
 
     /**
@@ -653,6 +664,7 @@ class AdbClient(
         private const val READ_POLL_MS = 250
         private const val MAX_PACKET_BYTES = 1024 * 1024
         private const val MAX_OUTPUT_BYTES = 2 * 1024 * 1024
+        private const val MAX_BINARY_OUTPUT_BYTES = 16 * 1024 * 1024
         private const val MAX_DATA = 256 * 1024
         private const val SYNC_DATA_MAX = 64 * 1024
 

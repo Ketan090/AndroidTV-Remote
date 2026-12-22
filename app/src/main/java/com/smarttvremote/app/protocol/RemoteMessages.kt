@@ -31,6 +31,8 @@ object RemoteKeys {
     const val MEDIA_PAUSE = 127
     const val MUTE = 91
     const val VOLUME_MUTE = 164
+    const val BRIGHTNESS_DOWN = 220
+    const val BRIGHTNESS_UP = 221
     const val INFO = 165
     const val CHANNEL_UP = 166
     const val CHANNEL_DOWN = 167

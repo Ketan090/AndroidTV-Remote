@@ -278,6 +278,19 @@ object Lucide {
     val VolumeDown = strokeIcon("volume-1", SPEAKER, "M16 9a5 5 0 0 1 0 6")
     val VolumeOff = strokeIcon("volume-x", SPEAKER, "M22 9l-6 6", "m16 9 6 6")
 
+    val Sun = strokeIcon(
+        "sun",
+        "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+        "M12 2v2",
+        "M12 20v2",
+        "M4.93 4.93l1.41 1.41",
+        "M17.66 17.66l1.41 1.41",
+        "M2 12h2",
+        "M20 12h2",
+        "M6.34 17.66l-1.41 1.41",
+        "M19.07 4.93l-1.41 1.41",
+    )
+
     // Solid transport glyphs — the reference playback row uses filled shapes.
     val Rewind = filledIcon("rewind", "M11 19 2 12l9-7z", "M22 19 13 12l9-7z")
     val FastForward = filledIcon("fast-forward", "M13 19 22 12l-9-7z", "M2 19 11 12l-9-7z")

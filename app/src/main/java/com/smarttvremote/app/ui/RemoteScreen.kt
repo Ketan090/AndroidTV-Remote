@@ -137,6 +137,7 @@ import com.smarttvremote.app.data.PlaybackStatus
 import com.smarttvremote.app.data.RemoteLayout
 import com.smarttvremote.app.data.TvApp
 import com.smarttvremote.app.data.TvAppLabels
+import com.smarttvremote.app.data.TvLevels
 import com.smarttvremote.app.data.TvNowPlaying
 import com.smarttvremote.app.data.seekKeySteps
 import com.smarttvremote.app.protocol.RemoteFeatures
@@ -185,6 +186,8 @@ fun RemoteScreen(viewModel: AppViewModel) {
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val device by viewModel.activeDevice.collectAsStateWithLifecycle()
     val tvState by viewModel.tvState.collectAsStateWithLifecycle()
+    val brightnessPercent by viewModel.brightnessPercent.collectAsStateWithLifecycle()
+    val adbVolumePercent by viewModel.adbVolumePercent.collectAsStateWithLifecycle()
     val voice by viewModel.voice.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val metrics by viewModel.metrics.collectAsStateWithLifecycle()
@@ -315,6 +318,8 @@ fun RemoteScreen(viewModel: AppViewModel) {
                                 tvState = tvState,
                                 haptics = settings.hapticsEnabled,
                                 layout = settings.remoteLayout,
+                                brightnessPercent = brightnessPercent,
+                                adbVolumePercent = adbVolumePercent,
                             )
 
                             RemoteMode.TRACKPAD -> TouchpadTab(
@@ -871,9 +876,20 @@ private fun RemoteKeysTab(
     tvState: TvState,
     haptics: Boolean,
     layout: RemoteLayout,
+    brightnessPercent: Int?,
+    adbVolumePercent: Int?,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val muted = tvState.volume?.muted == true
+    val volume = tvState.volume
+    val muted = volume?.muted == true
+    val volumePercent = volume?.let { TvLevels.volumePercent(it.level, it.max) }
+        ?: adbVolumePercent
+    val volumeLabel = when {
+        volumePercent == null -> "--"
+        muted -> "0%"
+        else -> "$volumePercent%"
+    }
+    val brightnessLabel = brightnessPercent?.let { "$it%" } ?: "--"
     val exact = layout == RemoteLayout.EXACT
     Column(
         modifier = Modifier
@@ -893,14 +909,14 @@ private fun RemoteKeysTab(
             val volumeRocker: @Composable () -> Unit = {
                 ScrollRocker(
                     label = "Volume",
+                    valueText = volumeLabel,
                     upIcon = Lucide.Plus,
                     downIcon = Lucide.Minus,
                     center = {
-                        Icon(
-                            imageVector = Lucide.VolumeUp,
-                            contentDescription = null,
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
+                        RockerReadout(
+                            icon = if (muted) Lucide.VolumeOff else Lucide.VolumeUp,
+                            percentText = volumeLabel,
+                            alert = muted,
                         )
                     },
                     upCode = RemoteKeys.VOLUME_UP,
@@ -912,21 +928,20 @@ private fun RemoteKeysTab(
                         .height(rockerHeight),
                 )
             }
-            val channelRocker: @Composable () -> Unit = {
+            val brightnessRocker: @Composable () -> Unit = {
                 ScrollRocker(
-                    label = "Channel",
-                    upIcon = Lucide.TriangleUp,
-                    downIcon = Lucide.TriangleDown,
+                    label = "Brightness",
+                    valueText = brightnessLabel,
+                    upIcon = Lucide.Plus,
+                    downIcon = Lucide.Minus,
                     center = {
-                        Text(
-                            text = "CH",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurfaceVariant,
+                        RockerReadout(
+                            icon = Lucide.Sun,
+                            percentText = brightnessLabel,
                         )
                     },
-                    upCode = RemoteKeys.CHANNEL_UP,
-                    downCode = RemoteKeys.CHANNEL_DOWN,
+                    upCode = RemoteKeys.BRIGHTNESS_UP,
+                    downCode = RemoteKeys.BRIGHTNESS_DOWN,
                     viewModel = viewModel,
                     haptics = haptics,
                     modifier = Modifier
@@ -946,7 +961,7 @@ private fun RemoteKeysTab(
                         haptics = haptics,
                         modifier = Modifier.size(padSize),
                     )
-                    channelRocker()
+                    brightnessRocker()
                 } else {
                     Dpad(
                         viewModel = viewModel,
@@ -954,7 +969,7 @@ private fun RemoteKeysTab(
                         modifier = Modifier.size(padSize),
                     )
                     volumeRocker()
-                    channelRocker()
+                    brightnessRocker()
                 }
             }
         }
@@ -1051,11 +1066,8 @@ private fun VolumeReadout(tvState: TvState) {
     val volume = tvState.volume ?: return
     val scheme = MaterialTheme.colorScheme
     val muted = volume.muted || volume.level == 0
-    val level = if (volume.max > 0) {
-        "${volume.level}/${volume.max}"
-    } else {
-        volume.level.toString()
-    }
+    val percent = TvLevels.volumePercent(volume.level, volume.max)
+    val level = percent?.let { "$it%" } ?: volume.level.toString()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1067,7 +1079,7 @@ private fun VolumeReadout(tvState: TvState) {
             modifier = Modifier.size(17.dp),
         )
         Text(
-            text = if (volume.muted) "Muted · $level" else "Volume $level",
+            text = if (volume.muted) "Muted · 0%" else "Volume $level",
             style = MaterialTheme.typography.labelMedium,
             color = if (volume.muted) scheme.error else scheme.onSurfaceVariant,
         )
@@ -1292,13 +1304,15 @@ private fun Dpad(
 private enum class RockerStep { NONE, UP, DOWN }
 
 /**
- * Vertical pill for volume/channel. Tap the top or bottom end for one step, or
- * slide a finger up/down the pill to step repeatedly (one step per ~22 dp).
- * Every step is a real SHORT key press, so the TV's own volume OSD reacts.
+ * Vertical pill for volume/brightness. Tap the top or bottom end for one step,
+ * or slide a finger up/down the pill to step repeatedly (one step per ~22 dp).
+ * Every step is a real SHORT key press, so the TV's own volume/brightness OSD
+ * reacts. The center shows the live percentage.
  */
 @Composable
 private fun ScrollRocker(
     label: String,
+    valueText: String? = null,
     upIcon: ImageVector,
     downIcon: ImageVector,
     center: @Composable () -> Unit,
@@ -1329,7 +1343,11 @@ private fun ScrollRocker(
             .background(scheme.surfaceVariant)
             .semantics {
                 role = Role.Button
-                contentDescription = "$label: tap the top or bottom, or slide up and down"
+                contentDescription = if (valueText != null) {
+                    "$label $valueText: tap the top or bottom, or slide up and down"
+                } else {
+                    "$label: tap the top or bottom, or slide up and down"
+                }
             }
             .pointerInput(upCode, downCode) {
                 val heightPx = size.height.toFloat()
@@ -1423,6 +1441,35 @@ private fun ScrollRocker(
 }
 
 @Composable
+private fun RockerReadout(
+    icon: ImageVector,
+    percentText: String,
+    alert: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (alert) scheme.error else scheme.onSurfaceVariant,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = percentText,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (alert) scheme.error else scheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
 private fun RockerEnd(
     active: Boolean,
     modifier: Modifier = Modifier,
@@ -1511,6 +1558,7 @@ private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
             onPrevious = { viewModel.keyTap(RemoteKeys.MEDIA_PREVIOUS) },
             onPlayPause = { viewModel.keyTap(RemoteKeys.MEDIA_PLAY_PAUSE) },
             onNext = { viewModel.keyTap(RemoteKeys.MEDIA_NEXT) },
+            onSeekFraction = viewModel::seekToFraction,
             onSeekSteps = dispatchSeek,
         )
 
@@ -1548,7 +1596,7 @@ private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
         }
 
         Text(
-            text = "Tap or drag the white dot to seek · about 10 s per step",
+            text = "Tap or drag the white dot to seek",
             style = MaterialTheme.typography.labelMedium,
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -1569,6 +1617,7 @@ private fun PlayerOverlay(
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    onSeekFraction: (Float) -> Unit,
     onSeekSteps: (Int) -> Unit,
 ) {
     val info = (state as? TvNowPlayingState.Watching)?.info
@@ -1582,7 +1631,7 @@ private fun PlayerOverlay(
             .background(Color(0xFF181B20))
             .border(1.dp, Color.White.copy(alpha = 0.06f), shape),
     ) {
-        // Subtle dark translucent veil over the player backdrop.
+        // Uniform dark veil behind the white text and controls.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1702,6 +1751,7 @@ private fun PlayerOverlay(
                         info = info,
                         haptics = haptics,
                         modifier = Modifier.weight(1f),
+                        onSeekFraction = onSeekFraction,
                         onSeekSteps = onSeekSteps,
                     )
                 } else {
@@ -1868,11 +1918,14 @@ private fun OverlayTransportButton(
     }
 }
 
+private const val SEEK_CONFIRM_TOLERANCE_MS = 3_000L
+
 @Composable
 private fun PlayerSeekBar(
     info: TvNowPlaying,
     haptics: Boolean,
     modifier: Modifier = Modifier,
+    onSeekFraction: (Float) -> Unit,
     onSeekSteps: (Int) -> Unit,
 ) {
     val anchor = remember(info) { SystemClock.elapsedRealtime() }
@@ -1892,12 +1945,29 @@ private fun PlayerSeekBar(
     val stepPx = with(LocalDensity.current) { 22.dp.toPx() }
     val latestFraction by rememberUpdatedState(fraction)
     val latestDuration by rememberUpdatedState(duration)
-    val latestOnSeek by rememberUpdatedState(onSeekSteps)
+    val latestOnSeekFraction by rememberUpdatedState(onSeekFraction)
+    val latestOnSeekSteps by rememberUpdatedState(onSeekSteps)
 
     var dragging by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+
+    // Optimistic target while the TV's own seek bar tap is in flight. Cleared
+    // as soon as the TV reports a position at the target, or after a timeout
+    // so the dot always falls back to the real position.
+    var pendingTargetMs by remember { mutableStateOf<Long?>(null) }
     var stepsFeedback by remember { mutableIntStateOf(0) }
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(info.positionMs) {
+        val target = pendingTargetMs ?: return@LaunchedEffect
+        if (abs(info.positionMs - target) <= SEEK_CONFIRM_TOLERANCE_MS) pendingTargetMs = null
+    }
+    LaunchedEffect(pendingTargetMs) {
+        val target = pendingTargetMs ?: return@LaunchedEffect
+        delay(5_000)
+        if (pendingTargetMs == target) pendingTargetMs = null
+    }
     LaunchedEffect(dragging, stepsFeedback) {
         if (!dragging && stepsFeedback != 0) {
             delay(1300)
@@ -1905,99 +1975,126 @@ private fun PlayerSeekBar(
             scrubFraction = null
         }
     }
-    fun sendSteps(steps: Int) {
-        if (steps == 0) return
-        stepsFeedback += steps
-        latestOnSeek(steps)
-    }
 
-    // The white dot always sits at the real progress when the TV reports a
-    // duration. When it doesn't, the dot is a relative scrub handle that
-    // rests in the middle until touched (no invented percentage).
+    // With a reported duration the dot sits at the real current timestamp (or
+    // the finger / target while scrubbing). Without one it rests at the very
+    // start (00:00) so it never implies fake progress.
     val dotFraction = when {
-        fraction != null && duration != null && dragging ->
-            (fraction + (stepsFeedback * SEEK_STEP_MS).toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+        dragFraction != null -> dragFraction!!
+        pendingTargetMs != null && duration != null ->
+            (pendingTargetMs!!.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
         fraction != null -> fraction
-        else -> scrubFraction ?: 0.5f
+        else -> scrubFraction ?: 0f
     }
-    val previewPosition = if (dragging && duration != null) {
-        (position + stepsFeedback * SEEK_STEP_MS).coerceIn(0L, duration)
-    } else {
-        position
+    val previewPosition = when {
+        dragFraction != null && duration != null -> (dragFraction!! * duration).toLong()
+        pendingTargetMs != null -> pendingTargetMs!!
+        else -> position
     }
 
     val gestureModifier = Modifier.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            stepsFeedback = 0
-            dragging = true
-            val startX = down.position.x
             val widthPx = size.width.toFloat().coerceAtLeast(1f)
-            if (latestFraction == null) {
+            val durationNow = latestDuration
+            if (durationNow != null) {
+                // Exact YouTube-style scrub: the dot follows the finger and
+                // releasing jumps the TV to that exact timestamp.
+                stepsFeedback = 0
+                dragging = true
+                dragFraction = (down.position.x / widthPx).coerceIn(0f, 1f)
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
+                        change.consume()
+                        if (!change.pressed) break
+                    }
+                } finally {
+                    val target = dragFraction
+                    dragging = false
+                    dragFraction = null
+                    if (target != null) {
+                        tick()
+                        pendingTargetMs = (target * durationNow).toLong().coerceIn(0L, durationNow)
+                        latestOnSeekFraction(target)
+                    }
+                }
+            } else {
+                // No duration reported: relative handle, right of centre seeks
+                // forward and left seeks back in approximate 10 s key steps.
+                stepsFeedback = 0
+                dragging = true
+                val startX = down.position.x
                 scrubFraction = (startX / widthPx).coerceIn(0f, 1f)
-            }
-            var lastX = startX
-            var totalDx = 0f
-            var accumulated = 0f
-            var moved = false
-            val slop = viewConfiguration.touchSlop
-            try {
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) {
-                        if (!moved) {
-                            val target = (change.position.x / widthPx).coerceIn(0f, 1f)
-                            val current = latestFraction
-                            val steps = if (current != null && latestDuration != null) {
-                                seekKeySteps(
-                                    currentFraction = current,
-                                    targetFraction = target,
-                                    durationMs = latestDuration,
-                                    stepMs = SEEK_STEP_MS,
-                                    maxSteps = SEEK_MAX_CLICK_STEPS,
-                                ) ?: 0
-                            } else {
-                                // No duration reported: the dot is a relative handle,
-                                // right of centre seeks forward, left seeks back.
+                var lastX = startX
+                var totalDx = 0f
+                var accumulated = 0f
+                var moved = false
+                val slop = viewConfiguration.touchSlop
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (!moved) {
+                                val target = (change.position.x / widthPx).coerceIn(0f, 1f)
                                 scrubFraction = target
                                 val rel = ((target - 0.5f) * 10f).roundToInt()
-                                if (rel == 0) {
+                                val steps = if (rel == 0) {
                                     if (target >= 0.5f) 1 else -1
                                 } else {
                                     rel.coerceIn(-5, 5)
                                 }
-                            }
-                            if (steps != 0) {
                                 repeat(abs(steps)) { tick() }
-                                sendSteps(steps)
+                                stepsFeedback += steps
+                                latestOnSeekSteps(steps)
+                            }
+                            break
+                        }
+                        val dx = change.position.x - lastX
+                        lastX = change.position.x
+                        totalDx += dx
+                        if (!moved && abs(totalDx) > slop) moved = true
+                        if (moved) {
+                            scrubFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
+                            accumulated += dx
+                            change.consume()
+                            while (abs(accumulated) >= stepPx) {
+                                val dir = if (accumulated > 0f) 1 else -1
+                                accumulated -= dir * stepPx
+                                tick()
+                                stepsFeedback += dir
+                                latestOnSeekSteps(dir)
                             }
                         }
-                        break
                     }
-                    val dx = change.position.x - lastX
-                    lastX = change.position.x
-                    totalDx += dx
-                    if (!moved && abs(totalDx) > slop) moved = true
-                    if (moved) {
-                        if (latestFraction == null) {
-                            scrubFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
-                        }
-                        accumulated += dx
-                        change.consume()
-                        while (abs(accumulated) >= stepPx) {
-                            val dir = if (accumulated > 0f) 1 else -1
-                            accumulated -= dir * stepPx
-                            tick()
-                            sendSteps(dir)
-                        }
-                    }
+                } finally {
+                    dragging = false
+                    if (stepsFeedback == 0) scrubFraction = null
                 }
-            } finally {
-                dragging = false
-                if (stepsFeedback == 0) scrubFraction = null
             }
         }
+    }
+
+    fun seekRelative(direction: Int) {
+        val dur = latestDuration
+        if (dur == null) {
+            tick()
+            stepsFeedback += direction
+            latestOnSeekSteps(direction)
+            return
+        }
+        val base = pendingTargetMs?.let { it.toFloat() / dur.toFloat() }
+            ?: dragFraction
+            ?: latestFraction
+            ?: return
+        val delta = SEEK_STEP_MS.toFloat() / dur.toFloat()
+        val target = (base + direction * delta).coerceIn(0f, 1f)
+        tick()
+        pendingTargetMs = (target * dur).toLong().coerceIn(0L, dur)
+        latestOnSeekFraction(target)
     }
 
     val keyModifier = Modifier
@@ -2006,13 +2103,11 @@ private fun PlayerSeekBar(
             if (event.type == KeyEventType.KeyDown) {
                 when (event.key) {
                     Key.DirectionLeft -> {
-                        tick()
-                        sendSteps(-1)
+                        seekRelative(-1)
                         true
                     }
                     Key.DirectionRight -> {
-                        tick()
-                        sendSteps(1)
+                        seekRelative(1)
                         true
                     }
                     else -> false
@@ -2080,9 +2175,15 @@ private fun PlayerSeekBar(
             Text(
                 text = formatPlaybackTime(previewPosition),
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.62f),
+                color = Color.White.copy(alpha = 0.78f),
             )
-            if (dragging || stepsFeedback != 0) {
+            if (duration != null) {
+                Text(
+                    text = formatPlaybackTime(duration),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                )
+            } else if (dragging || stepsFeedback != 0) {
                 Text(
                     text = if (stepsFeedback == 0) {
                         "Drag to seek"
@@ -2095,7 +2196,7 @@ private fun PlayerSeekBar(
                 )
             } else {
                 Text(
-                    text = duration?.let { formatPlaybackTime(it) } ?: "Duration not reported",
+                    text = "Duration not reported",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.62f),
                     maxLines = 1,
@@ -2586,16 +2687,6 @@ private fun TouchpadTab(viewModel: AppViewModel, haptics: Boolean) {
                 haptics = haptics,
                 modifier = Modifier.weight(1f),
             )
-            HoldKey(
-                onDown = { viewModel.keyTap(RemoteKeys.MEDIA_PLAY_PAUSE) },
-                onUp = {},
-                modifier = Modifier.size(52.dp),
-                hapticsEnabled = haptics,
-                shape = RoundedCornerShape(18.dp),
-                containerColor = scheme.surfaceVariant,
-            ) {
-                Icon(Lucide.Play, contentDescription = "Play or pause", modifier = Modifier.size(22.dp))
-            }
         }
     }
 }

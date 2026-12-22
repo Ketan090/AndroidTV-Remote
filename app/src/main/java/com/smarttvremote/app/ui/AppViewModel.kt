@@ -19,12 +19,14 @@ import com.smarttvremote.app.data.RemoteLayout
 import com.smarttvremote.app.data.ThemeMode
 import com.smarttvremote.app.data.TvApp
 import com.smarttvremote.app.data.TvAppLabels
+import com.smarttvremote.app.data.seekKeySteps
 import com.smarttvremote.app.network.DiscoveredTv
 import com.smarttvremote.app.network.PairingClient
 import com.smarttvremote.app.network.PairingException
 import com.smarttvremote.app.network.PairingPrompt
 import com.smarttvremote.app.network.ScanUpdate
 import com.smarttvremote.app.network.WrongPairingCodeException
+import com.smarttvremote.app.protocol.RemoteKeys
 import com.smarttvremote.app.security.ClientIdentity
 import com.smarttvremote.app.security.ClientIdentityFactory
 import kotlinx.coroutines.CancellationException
@@ -48,6 +50,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 sealed interface Screen {
     data object Home : Screen
@@ -99,6 +102,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val installState: StateFlow<ApkInstallState> = container.tvApps.installState
     val uninstallingPackages: StateFlow<Set<String>> = container.tvApps.uninstallingPackages
     val nowPlaying: StateFlow<TvNowPlayingState> = container.nowPlaying.state
+    /** Real TV brightness percentage (0..100), or null until ADB reports it. */
+    val brightnessPercent: StateFlow<Int?> = container.brightness.percent
+    /** Fallback TV volume percentage read over ADB when the TV pushes none. */
+    val adbVolumePercent: StateFlow<Int?> = container.brightness.volumePercent
     val adbState = container.adbConnection.state
     val adbLogs = container.adbConnection.logs
     val adbKeyFingerprint = container.adbConnection.keyFingerprint
@@ -154,6 +161,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChanged()
                 .collect { seq -> if (seq > 0L) _keyboardOpen.value = true }
         }
+        // Keep the brightness readout in sync with the active, ADB-approved TV.
+        viewModelScope.launch {
+            combine(
+                container.connection.connection,
+                activeDevice,
+                settings,
+            ) { _, _, _ -> Unit }.collect { syncBrightness() }
+        }
     }
 
     fun openKeyboard() {
@@ -173,12 +188,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         container.connection.onForeground()
         syncDiscovery()
         if (nowPlayingWanted) startNowPlayingInternal()
+        syncBrightness()
     }
 
     fun onBackground() {
         foreground = false
         container.discovery.stop()
         discoveryRunning = false
+        container.brightness.stop()
         val ui = _pairing.value
         if (ui != null && ui.phase != PairingPhase.SUCCESS) {
             pairingClient?.close()
@@ -198,6 +215,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         container.tvApps.cancelInstall()
         container.tvApps.cancelUninstalls()
         container.nowPlaying.stop()
+        container.brightness.stop()
         container.adbConnection.close()
         container.connection.onBackground()
     }
@@ -560,7 +578,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun keyUp(code: Int) = container.connection.keyUp(code)
 
-    fun keyTap(code: Int) = container.connection.keyTap(code)
+    fun keyTap(code: Int) {
+        if (code == RemoteKeys.BRIGHTNESS_UP || code == RemoteKeys.BRIGHTNESS_DOWN) {
+            // The TV's Remote Service ignores brightness key codes; use the
+            // approved debugging bridge so the rocker really changes the panel.
+            if (container.brightness.step(up = code == RemoteKeys.BRIGHTNESS_UP)) return
+        }
+        container.connection.keyTap(code)
+        if (code == RemoteKeys.BRIGHTNESS_UP || code == RemoteKeys.BRIGHTNESS_DOWN ||
+            code == RemoteKeys.VOLUME_UP || code == RemoteKeys.VOLUME_DOWN
+        ) {
+            container.brightness.refresh()
+        }
+    }
+
+    private fun syncBrightness() {
+        val device = activeDevice.value
+        val connected = connection.value is ConnectionState.Connected
+        val approved = device != null && settings.value.adbApprovedDeviceId == device.id
+        if (foreground && connected && device != null && approved) {
+            container.brightness.watch(device)
+        } else {
+            container.brightness.stop()
+        }
+    }
 
     fun sendText(text: String): Boolean = container.connection.sendText(text)
 
@@ -735,6 +776,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun retryNowPlaying() = connectNowPlaying()
 
+    /**
+     * Jumps to [fraction] of the current item. Tries the TV's own seek bar
+     * first (exact, like tapping the TV's progress bar); if the player doesn't
+     * expose one, falls back to approximate ±10 s media keys.
+     */
+    fun seekToFraction(fraction: Float) {
+        val target = fraction.coerceIn(0f, 1f)
+        viewModelScope.launch {
+            val exact = container.nowPlaying.seekToFraction(target)
+            if (exact) return@launch
+            val info = (nowPlaying.value as? TvNowPlayingState.Watching)?.info ?: return@launch
+            val duration = info.durationMs?.takeIf { it > 0L } ?: return@launch
+            val current = (info.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+            val steps = seekKeySteps(
+                currentFraction = current,
+                targetFraction = target,
+                durationMs = duration,
+                stepMs = 10_000L,
+                maxSteps = 12,
+            ) ?: return@launch
+            if (steps == 0) return@launch
+            val key = if (steps > 0) RemoteKeys.DPAD_RIGHT else RemoteKeys.DPAD_LEFT
+            repeat(abs(steps)) {
+                keyTap(key)
+                delay(45)
+            }
+        }
+    }
+
     private fun startNowPlayingInternal() {
         if (!nowPlayingWanted || !foreground) return
         val device = activeDevice.value ?: devices.value.firstOrNull()
@@ -784,6 +854,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         container.tvApps.cancelInstall()
         container.tvApps.cancelUninstalls()
         container.nowPlaying.stop()
+        container.brightness.stop()
         container.adbConnection.close()
         container.connection.onBackground()
     }

@@ -199,7 +199,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     onSelect = viewModel::setRemoteLayout,
                 )
                 Text(
-                    text = "Exact places volume to the left of the D-pad and channel to the right, like the reference layout. Standard keeps the D-pad first with both rockers on its right.",
+                    text = "Exact places volume to the left of the D-pad and brightness to the right, like the reference layout. Standard keeps the D-pad first with both rockers on its right.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

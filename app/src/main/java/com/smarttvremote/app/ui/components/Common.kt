@@ -180,7 +180,7 @@ fun rememberHaptics(enabled: Boolean): () -> Unit {
 }
 
 /**
- * Scroll-wheel detent feedback for the Volume and Channel rockers.
+ * Scroll-wheel detent feedback for the Volume and Brightness rockers.
  *
  * Uses the platform's crisp clock tick so every adjustment step feels like one
  * notch of a physical wheel. Falls back to the standard virtual-key click only
