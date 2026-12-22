@@ -1,9 +1,7 @@
 package com.smarttvremote.app.ui
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -11,21 +9,32 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,12 +47,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +77,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -71,6 +85,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -78,15 +93,23 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -96,19 +119,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smarttvremote.app.connection.ConnectionState
 import com.smarttvremote.app.connection.QualityGrade
 import com.smarttvremote.app.connection.QualityScore
+import com.smarttvremote.app.connection.TvAppsState
 import com.smarttvremote.app.connection.TvNowPlayingState
 import com.smarttvremote.app.connection.TvSettingsTarget
 import com.smarttvremote.app.connection.TvState
 import com.smarttvremote.app.connection.VoiceState
+import com.smarttvremote.app.data.AppShortcuts
 import com.smarttvremote.app.data.PlaybackStatus
 import com.smarttvremote.app.data.RemoteLayout
+import com.smarttvremote.app.data.TvApp
 import com.smarttvremote.app.data.TvAppLabels
 import com.smarttvremote.app.data.TvNowPlaying
+import com.smarttvremote.app.data.seekKeySteps
 import com.smarttvremote.app.protocol.RemoteFeatures
 import com.smarttvremote.app.protocol.RemoteKeys
 import com.smarttvremote.app.ui.components.FeatureUnavailableCard
@@ -121,32 +151,25 @@ import com.smarttvremote.app.ui.components.ScreenTopBar
 import com.smarttvremote.app.ui.components.SegmentedOptions
 import com.smarttvremote.app.ui.components.SpacerHeight
 import com.smarttvremote.app.ui.components.StatusPill
+import com.smarttvremote.app.ui.components.appMonogram
+import com.smarttvremote.app.ui.components.appMonogramColor
 import com.smarttvremote.app.ui.components.rememberHaptics
 import com.smarttvremote.app.ui.components.rememberRockerTick
 import com.smarttvremote.app.ui.icons.Lucide
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private enum class RemoteMode(val label: String) {
     REMOTE("Remote"),
     TRACKPAD("Trackpad"),
     MUSIC("Music"),
-}
-
-private enum class MicDialog { RATIONALE, SETTINGS }
-
-private fun Context.findActivity(): Activity? {
-    var current: Context = this
-    while (current is ContextWrapper) {
-        if (current is Activity) return current
-        current = current.baseContext
-    }
-    return null
 }
 
 private fun openAppSettings(context: Context) {
@@ -165,92 +188,61 @@ fun RemoteScreen(viewModel: AppViewModel) {
     val voice by viewModel.voice.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val metrics by viewModel.metrics.collectAsStateWithLifecycle()
+    val tvApps by viewModel.tvApps.collectAsStateWithLifecycle()
     var mode by rememberSaveable { mutableStateOf(RemoteMode.REMOTE) }
+    var editingShortcut by rememberSaveable { mutableIntStateOf(-1) }
     val context = LocalContext.current
-    val activity = remember(context) { context.findActivity() }
-    var micRequested by rememberSaveable { mutableStateOf(false) }
-    var micDialog by rememberSaveable { mutableStateOf<MicDialog?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var micGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
+        micGranted = granted
+        // The system prompt has been answered once; never ask automatically again.
+        viewModel.dismissMicPrompt()
         if (granted) {
-            micDialog = null
             viewModel.show(
                 "Microphone ready. Hold the voice button and speak.",
                 com.smarttvremote.app.connection.MessageTone.INFO,
             )
-        } else {
-            val canAskAgain = activity?.shouldShowRequestPermissionRationale(
-                Manifest.permission.RECORD_AUDIO,
-            ) == true
-            micDialog = if (canAskAgain) MicDialog.RATIONALE else MicDialog.SETTINGS
         }
     }
 
     val requestMic = {
-        if (micRequested) {
-            val canAskAgain = activity?.shouldShowRequestPermissionRationale(
-                Manifest.permission.RECORD_AUDIO,
-            ) == true
-            micDialog = if (canAskAgain) MicDialog.RATIONALE else MicDialog.SETTINGS
-        } else {
-            micRequested = true
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
+        viewModel.dismissMicPrompt()
+        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
+    // One system request at most. After it is answered (or if the user already
+    // declined earlier), pressing voice never reopens a dialog: the voice bar
+    // itself becomes a quiet "tap to enable" shortcut into Android settings.
     val onVoicePress = {
-        val micGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO,
-        ) == PackageManager.PERMISSION_GRANTED
         val connected = connection as? ConnectionState.Connected
         when {
             connected == null -> Unit
             connected.supportedFeatures and RemoteFeatures.VOICE == 0 -> viewModel.voiceDown()
-            !micGranted -> requestMic()
-            else -> viewModel.voiceDown()
+            micGranted -> viewModel.voiceDown()
+            !settings.micPromptDismissed -> requestMic()
+            else -> openAppSettings(context)
         }
     }
-
-    when (micDialog) {
-        MicDialog.RATIONALE -> AlertDialog(
-            onDismissRequest = { micDialog = null },
-            title = { Text("Microphone access") },
-            text = {
-                Text("Voice search streams your voice to the TV while you hold the button. Allow microphone access to use it.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    micDialog = null
-                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }) { Text("Continue") }
-            },
-            dismissButton = {
-                TextButton(onClick = { micDialog = null }) { Text("Not now") }
-            },
-        )
-
-        MicDialog.SETTINGS -> AlertDialog(
-            onDismissRequest = { micDialog = null },
-            title = { Text("Microphone access is off") },
-            text = {
-                Text("Android is blocking the microphone for this app. Open Settings → Apps → Smart TV Remote → Permissions → Microphone and choose Allow.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    micDialog = null
-                    openAppSettings(context)
-                }) { Text("Open settings") }
-            },
-            dismissButton = {
-                TextButton(onClick = { micDialog = null }) { Text("Not now") }
-            },
-        )
-
-        null -> Unit
-    }
+    val micBlocked = !micGranted && settings.micPromptDismissed
 
     RemoteBackground {
         Column(
@@ -295,6 +287,16 @@ fun RemoteScreen(viewModel: AppViewModel) {
                         metrics = metrics,
                         haptics = settings.hapticsEnabled,
                         showStatus = settings.remoteLayout == RemoteLayout.STANDARD,
+                        shortcuts = settings.customShortcuts,
+                        onLaunchShortcut = { packageName -> viewModel.launchShortcut(packageName) },
+                        onEditShortcut = { slot ->
+                            editingShortcut = slot
+                            val appsState = tvApps
+                            val needsLoad = appsState !is TvAppsState.Loaded && appsState !is TvAppsState.Loading
+                            if (device != null && settings.adbApprovedDeviceId == device?.id && needsLoad) {
+                                viewModel.loadTvApps()
+                            }
+                        },
                     )
                     SegmentedOptions(
                         options = RemoteMode.entries.map { it to it.label },
@@ -346,6 +348,7 @@ fun RemoteScreen(viewModel: AppViewModel) {
                         VoiceBar(
                             voice = voice,
                             voiceSupported = state.supportedFeatures and RemoteFeatures.VOICE != 0,
+                            micBlocked = micBlocked,
                             haptics = settings.hapticsEnabled,
                             onPress = onVoicePress,
                             onRelease = { viewModel.voiceUp() },
@@ -386,6 +389,23 @@ fun RemoteScreen(viewModel: AppViewModel) {
                 )
             }
         }
+    }
+
+    if (editingShortcut in 0 until AppShortcuts.SLOT_COUNT) {
+        ShortcutPickerDialog(
+            slot = editingShortcut,
+            current = settings.customShortcuts,
+            tvApps = (tvApps as? TvAppsState.Loaded)?.apps.orEmpty(),
+            onSelect = { packageName ->
+                viewModel.setCustomShortcut(editingShortcut, packageName)
+                editingShortcut = -1
+            },
+            onReset = {
+                viewModel.resetCustomShortcuts()
+                editingShortcut = -1
+            },
+            onDismiss = { editingShortcut = -1 },
+        )
     }
 }
 
@@ -628,8 +648,10 @@ private fun FailedConnectionState(viewModel: AppViewModel, state: ConnectionStat
 
 /**
  * Power key row shown above the mode switcher, like the top key of a physical
- * remote. In Standard arrangement the measured link quality and live volume
- * sit on the right; Exact keeps the row clean like the reference design.
+ * remote. Beside the Power button sit four customizable app shortcuts that
+ * default to SmartTube, Open Browser, VLC and NetMirror. Tap one to open the
+ * app on the TV; long-press one to choose a different app. In Standard
+ * arrangement the measured link quality and live volume sit on the right.
  */
 @Composable
 private fun PowerRow(
@@ -638,9 +660,13 @@ private fun PowerRow(
     metrics: com.smarttvremote.app.connection.ConnectionMetrics,
     haptics: Boolean,
     showStatus: Boolean,
+    shortcuts: List<String>,
+    onLaunchShortcut: (String) -> Unit,
+    onEditShortcut: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val grade = QualityScore.grade(metrics)
+    val slots = AppShortcuts.normalize(shortcuts)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -663,8 +689,23 @@ private fun PowerRow(
                 modifier = Modifier.size(22.dp),
             )
         }
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            slots.forEachIndexed { index, packageName ->
+                ShortcutButton(
+                    packageName = packageName,
+                    index = index,
+                    haptics = haptics,
+                    onClick = { onLaunchShortcut(packageName) },
+                    onLongClick = { onEditShortcut(index) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
         if (showStatus) {
-            Spacer(Modifier.weight(1f))
             VolumeReadout(tvState)
             StatusPill(
                 text = qualityLabel(grade),
@@ -677,6 +718,151 @@ private fun PowerRow(
             )
         }
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ShortcutButton(
+    packageName: String,
+    index: Int,
+    haptics: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = rememberHaptics(haptics)
+    val label = TvAppLabels.labelFor(packageName)
+    val accent = appMonogramColor(packageName, scheme)
+    Box(
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(accent.copy(alpha = 0.16f))
+            .combinedClickable(
+                onClick = {
+                    haptic()
+                    onClick()
+                },
+                onLongClick = {
+                    haptic()
+                    onLongClick()
+                },
+            )
+            .semantics {
+                contentDescription = "$label. Long-press to change shortcut ${index + 1}."
+                role = Role.Button
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = appMonogram(label),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = accent,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ShortcutPickerDialog(
+    slot: Int,
+    current: List<String>,
+    tvApps: List<TvApp>,
+    onSelect: (String) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val candidates = remember(tvApps, current) {
+        val map = LinkedHashMap<String, String>()
+        tvApps.forEach { app -> map[app.packageName] = app.label }
+        AppShortcuts.CURATED_PACKAGES.forEach { pkg -> map.putIfAbsent(pkg, TvAppLabels.labelFor(pkg)) }
+        current.forEach { pkg -> map.putIfAbsent(pkg, TvAppLabels.labelFor(pkg)) }
+        map.entries.map { it.key to it.value }
+    }
+    val selectedPackage = current.getOrNull(slot)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Shortcut ${slot + 1}") },
+        text = {
+            Column {
+                Text(
+                    text = "Pick which app this button beside Power opens. Long-press any of the four buttons on the remote to change it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                SpacerHeight(10.dp)
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(candidates, key = { it.first }) { (packageName, label) ->
+                        val selected = packageName == selectedPackage
+                        val accent = appMonogramColor(packageName, scheme)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) scheme.primaryContainer else Color.Transparent)
+                                .clickable { onSelect(packageName) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(accent.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = appMonogram(label),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    maxLines = 1,
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = packageName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Lucide.Check,
+                                    contentDescription = "Selected",
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+        dismissButton = {
+            TextButton(onClick = onReset) { Text("Reset defaults") }
+        },
+    )
 }
 
 @Composable
@@ -773,14 +959,6 @@ private fun RemoteKeysTab(
             }
         }
 
-        Text(
-            text = "Swipe to navigate • Click to select",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -812,7 +990,20 @@ private fun RemoteKeysTab(
             )
         }
 
-        QuickActionsGrid(viewModel = viewModel, haptics = haptics)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "QUICK ACTIONS",
+                style = MaterialTheme.typography.labelSmall,
+                letterSpacing = 0.9.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                modifier = Modifier.padding(start = 4.dp),
+            )
+            QuickActionsGrid(viewModel = viewModel, haptics = haptics)
+        }
     }
 }
 
@@ -1285,9 +1476,23 @@ private fun WideHoldKey(
 private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
         viewModel.startNowPlayingWatch()
         onDispose { viewModel.stopNowPlayingWatch() }
+    }
+    val dispatchSeek: (Int) -> Unit = remember(viewModel, scope) {
+        { steps ->
+            if (steps != 0) {
+                scope.launch {
+                    val key = if (steps > 0) RemoteKeys.DPAD_RIGHT else RemoteKeys.DPAD_LEFT
+                    repeat(abs(steps)) {
+                        viewModel.keyTap(key)
+                        delay(45)
+                    }
+                }
+            }
+        }
     }
     Column(
         modifier = Modifier
@@ -1298,57 +1503,16 @@ private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        NowPlayingCard(
+        PlayerOverlay(
             state = nowPlaying,
+            haptics = haptics,
             onEnable = viewModel::connectNowPlaying,
             onRetry = viewModel::retryNowPlaying,
+            onPrevious = { viewModel.keyTap(RemoteKeys.MEDIA_PREVIOUS) },
+            onPlayPause = { viewModel.keyTap(RemoteKeys.MEDIA_PLAY_PAUSE) },
+            onNext = { viewModel.keyTap(RemoteKeys.MEDIA_NEXT) },
+            onSeekSteps = dispatchSeek,
         )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HoldKey(
-                onDown = { viewModel.keyTap(RemoteKeys.MEDIA_PREVIOUS) },
-                onUp = {},
-                modifier = Modifier.size(58.dp),
-                hapticsEnabled = haptics,
-                containerColor = scheme.surfaceVariant,
-            ) {
-                Icon(
-                    Lucide.SkipPrevious,
-                    contentDescription = "Previous track",
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-            HoldKey(
-                onDown = { viewModel.keyTap(RemoteKeys.MEDIA_PLAY_PAUSE) },
-                onUp = {},
-                modifier = Modifier.size(96.dp),
-                hapticsEnabled = haptics,
-                containerColor = scheme.primaryContainer,
-                contentColor = scheme.primary,
-            ) {
-                PlayPauseGlyph(
-                    modifier = Modifier.size(38.dp),
-                    tint = scheme.primary,
-                )
-            }
-            HoldKey(
-                onDown = { viewModel.keyTap(RemoteKeys.MEDIA_NEXT) },
-                onUp = {},
-                modifier = Modifier.size(58.dp),
-                hapticsEnabled = haptics,
-                containerColor = scheme.surfaceVariant,
-            ) {
-                Icon(
-                    Lucide.SkipNext,
-                    contentDescription = "Next track",
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1384,8 +1548,8 @@ private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
         }
 
         Text(
-            text = "These send standard Android TV media keys to whichever app is playing. The card above shows only what the TV reports over debugging — title and state when available, and a progress bar only when the TV also reports position and duration.",
-            style = MaterialTheme.typography.bodySmall,
+            text = "Tap or drag the white dot to seek · about 10 s per step",
+            style = MaterialTheme.typography.labelMedium,
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
@@ -1393,139 +1557,580 @@ private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
     }
 }
 
+private const val SEEK_STEP_MS = 10_000L
+private const val SEEK_MAX_CLICK_STEPS = 12
+
 @Composable
-private fun NowPlayingCard(
+private fun PlayerOverlay(
     state: TvNowPlayingState,
+    haptics: Boolean,
     onEnable: () -> Unit,
     onRetry: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onSeekSteps: (Int) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val info = (state as? TvNowPlayingState.Watching)?.info
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val playing = info?.status == PlaybackStatus.PLAYING
+    val shape = RoundedCornerShape(30.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(244.dp)
+            .clip(shape)
+            .background(Color(0xFF181B20))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), shape),
+    ) {
+        // Subtle dark translucent veil over the player backdrop.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.22f)),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .background(scheme.primaryContainer),
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Lucide.Music,
+                        imageVector = Lucide.Play,
                         contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(26.dp),
+                        tint = Color.White,
+                        modifier = Modifier
+                            .padding(start = 2.dp)
+                            .size(14.dp),
                     )
                 }
+                Spacer(Modifier.weight(1f))
+                if (info != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor(info.status)),
+                        )
+                        Text(
+                            text = "${info.status.label} · ${TvAppLabels.labelFor(info.packageName)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
-                        text = when {
-                            info != null -> info.title ?: TvAppLabels.labelFor(info.packageName)
-                            state is TvNowPlayingState.Watching -> "Music & media"
-                            state is TvNowPlayingState.Connecting -> "Checking what's playing…"
-                            else -> "Music & media"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
+                        text = overlayTitle(info, state),
+                        color = Color.White,
+                        fontSize = 23.sp,
+                        lineHeight = 27.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = when {
-                            info != null -> nowPlayingSubtitle(info)
-                            state is TvNowPlayingState.Watching -> "Nothing is playing on the TV right now."
-                            state is TvNowPlayingState.NeedsPermission ->
-                                "Allow TV debugging once to see the title, state and progress here."
-                            state is TvNowPlayingState.Connecting && state.waitingForApproval ->
-                                "Approve the debugging prompt on the TV."
-                            state is TvNowPlayingState.Connecting ->
-                                "Checking what's playing on the TV…"
-                            state is TvNowPlayingState.Unavailable -> state.message
-                            else -> "Controls the media app that's playing on your TV."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state is TvNowPlayingState.Unavailable) scheme.error else scheme.onSurfaceVariant,
+                        text = overlaySubtitle(info, state),
+                        color = Color.White.copy(alpha = 0.86f),
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (info != null) {
-                        StatusPill(
-                            text = info.status.label,
-                            tone = when (info.status) {
-                                PlaybackStatus.PLAYING -> PillTone.SUCCESS
-                                PlaybackStatus.BUFFERING -> PillTone.INFO
-                                PlaybackStatus.PAUSED -> PillTone.WARNING
-                                else -> PillTone.NEUTRAL
-                            },
-                            modifier = Modifier.padding(top = 4.dp),
+                    when (state) {
+                        TvNowPlayingState.NeedsPermission -> OverlayTextButton(
+                            label = "Show what's playing",
+                            haptics = haptics,
+                            onClick = onEnable,
+                            modifier = Modifier.padding(top = 6.dp),
                         )
+                        is TvNowPlayingState.Unavailable -> OverlayTextButton(
+                            label = "Retry",
+                            haptics = haptics,
+                            onClick = onRetry,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        else -> Unit
                     }
                 }
-            }
-
-            if (info != null && info.hasProgress) {
-                val progress = info.progress ?: 0f
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(scheme.surfaceVariant),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .fillMaxHeight()
-                            .background(scheme.primary),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = formatPlaybackTime(info.positionMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = formatPlaybackTime(info.durationMs ?: 0L),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-            } else if (info != null && info.positionMs > 0) {
-                Text(
-                    text = "${formatPlaybackTime(info.positionMs)} played",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
+                Spacer(Modifier.width(12.dp))
+                OverlayPrimaryPlayButton(
+                    playing = playing,
+                    haptics = haptics,
+                    onClick = onPlayPause,
                 )
             }
-
-            when (state) {
-                TvNowPlayingState.NeedsPermission -> TextButton(
-                    onClick = onEnable,
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Text("Show what's playing")
+            Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                OverlayTransportButton(
+                    icon = Lucide.SkipPrevious,
+                    contentDescription = "Previous",
+                    haptics = haptics,
+                    onClick = onPrevious,
+                )
+                if (info != null) {
+                    PlayerSeekBar(
+                        info = info,
+                        haptics = haptics,
+                        modifier = Modifier.weight(1f),
+                        onSeekSteps = onSeekSteps,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.22f)),
+                    )
                 }
-                is TvNowPlayingState.Unavailable -> TextButton(
-                    onClick = onRetry,
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Text("Retry")
-                }
-                else -> Unit
+                OverlayTransportButton(
+                    icon = Lucide.SkipNext,
+                    contentDescription = "Next",
+                    haptics = haptics,
+                    onClick = onNext,
+                )
             }
         }
     }
+}
+
+@Composable
+private fun OverlayTextButton(
+    label: String,
+    haptics: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tick = rememberHaptics(haptics)
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.16f))
+            .border(
+                1.dp,
+                if (focused) Color.White.copy(alpha = 0.8f) else Color.Transparent,
+                CircleShape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(role = Role.Button) {
+                tick()
+                onClick()
+            }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun OverlayPrimaryPlayButton(
+    playing: Boolean,
+    haptics: Boolean,
+    onClick: () -> Unit,
+) {
+    val tick = rememberHaptics(haptics)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
+        label = "overlayPrimaryScale",
+    )
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(Color(0xFFEFF3F4))
+            .border(
+                2.dp,
+                if (focused) Color(0xFFB9D7FF) else Color.Transparent,
+                shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+            ) {
+                tick()
+                onClick()
+            }
+            .semantics { contentDescription = if (playing) "Pause" else "Play or pause" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Crossfade(
+            targetState = playing,
+            animationSpec = tween(180),
+            label = "overlayPlayPause",
+        ) { isPlaying ->
+            PlayerPlayPauseGlyph(
+                playing = isPlaying,
+                tint = Color(0xFF15171B),
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverlayTransportButton(
+    icon: ImageVector,
+    contentDescription: String,
+    haptics: Boolean,
+    onClick: () -> Unit,
+) {
+    val tick = rememberHaptics(haptics)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
+        label = "overlayTransportScale",
+    )
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(
+                if (focused || pressed) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+            )
+            .border(
+                1.5.dp,
+                if (focused) Color(0xFFB9D7FF) else Color.Transparent,
+                CircleShape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+            ) {
+                tick()
+                onClick()
+            }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+@Composable
+private fun PlayerSeekBar(
+    info: TvNowPlaying,
+    haptics: Boolean,
+    modifier: Modifier = Modifier,
+    onSeekSteps: (Int) -> Unit,
+) {
+    val anchor = remember(info) { SystemClock.elapsedRealtime() }
+    var nowElapsed by remember(info) { mutableStateOf(anchor) }
+    LaunchedEffect(info) {
+        nowElapsed = SystemClock.elapsedRealtime()
+        while (true) {
+            delay(250)
+            nowElapsed = SystemClock.elapsedRealtime()
+        }
+    }
+    val position = info.positionAt(anchor, nowElapsed).coerceAtLeast(0L)
+    val duration = info.durationMs?.takeIf { it > 0L }
+    val fraction = duration?.let { (position.toFloat() / it.toFloat()).coerceIn(0f, 1f) }
+
+    val tick = rememberRockerTick(haptics)
+    val stepPx = with(LocalDensity.current) { 22.dp.toPx() }
+    val latestFraction by rememberUpdatedState(fraction)
+    val latestDuration by rememberUpdatedState(duration)
+    val latestOnSeek by rememberUpdatedState(onSeekSteps)
+
+    var dragging by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    var stepsFeedback by remember { mutableIntStateOf(0) }
+    var scrubFraction by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(dragging, stepsFeedback) {
+        if (!dragging && stepsFeedback != 0) {
+            delay(1300)
+            stepsFeedback = 0
+            scrubFraction = null
+        }
+    }
+    fun sendSteps(steps: Int) {
+        if (steps == 0) return
+        stepsFeedback += steps
+        latestOnSeek(steps)
+    }
+
+    // The white dot always sits at the real progress when the TV reports a
+    // duration. When it doesn't, the dot is a relative scrub handle that
+    // rests in the middle until touched (no invented percentage).
+    val dotFraction = when {
+        fraction != null && duration != null && dragging ->
+            (fraction + (stepsFeedback * SEEK_STEP_MS).toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+        fraction != null -> fraction
+        else -> scrubFraction ?: 0.5f
+    }
+    val previewPosition = if (dragging && duration != null) {
+        (position + stepsFeedback * SEEK_STEP_MS).coerceIn(0L, duration)
+    } else {
+        position
+    }
+
+    val gestureModifier = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            stepsFeedback = 0
+            dragging = true
+            val startX = down.position.x
+            val widthPx = size.width.toFloat().coerceAtLeast(1f)
+            if (latestFraction == null) {
+                scrubFraction = (startX / widthPx).coerceIn(0f, 1f)
+            }
+            var lastX = startX
+            var totalDx = 0f
+            var accumulated = 0f
+            var moved = false
+            val slop = viewConfiguration.touchSlop
+            try {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) {
+                        if (!moved) {
+                            val target = (change.position.x / widthPx).coerceIn(0f, 1f)
+                            val current = latestFraction
+                            val steps = if (current != null && latestDuration != null) {
+                                seekKeySteps(
+                                    currentFraction = current,
+                                    targetFraction = target,
+                                    durationMs = latestDuration,
+                                    stepMs = SEEK_STEP_MS,
+                                    maxSteps = SEEK_MAX_CLICK_STEPS,
+                                ) ?: 0
+                            } else {
+                                // No duration reported: the dot is a relative handle,
+                                // right of centre seeks forward, left seeks back.
+                                scrubFraction = target
+                                val rel = ((target - 0.5f) * 10f).roundToInt()
+                                if (rel == 0) {
+                                    if (target >= 0.5f) 1 else -1
+                                } else {
+                                    rel.coerceIn(-5, 5)
+                                }
+                            }
+                            if (steps != 0) {
+                                repeat(abs(steps)) { tick() }
+                                sendSteps(steps)
+                            }
+                        }
+                        break
+                    }
+                    val dx = change.position.x - lastX
+                    lastX = change.position.x
+                    totalDx += dx
+                    if (!moved && abs(totalDx) > slop) moved = true
+                    if (moved) {
+                        if (latestFraction == null) {
+                            scrubFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
+                        }
+                        accumulated += dx
+                        change.consume()
+                        while (abs(accumulated) >= stepPx) {
+                            val dir = if (accumulated > 0f) 1 else -1
+                            accumulated -= dir * stepPx
+                            tick()
+                            sendSteps(dir)
+                        }
+                    }
+                }
+            } finally {
+                dragging = false
+                if (stepsFeedback == 0) scrubFraction = null
+            }
+        }
+    }
+
+    val keyModifier = Modifier
+        .onFocusChanged { focused = it.isFocused }
+        .onKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown) {
+                when (event.key) {
+                    Key.DirectionLeft -> {
+                        tick()
+                        sendSteps(-1)
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        tick()
+                        sendSteps(1)
+                        true
+                    }
+                    else -> false
+                }
+            } else {
+                false
+            }
+        }
+        .focusable()
+
+    Column(modifier = modifier) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (focused) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+                .then(keyModifier)
+                .then(gestureModifier)
+                .semantics { contentDescription = "Seek bar" },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val barHeight by animateDpAsState(
+                targetValue = if (dragging) 6.dp else 4.dp,
+                animationSpec = tween(140),
+                label = "seekBarHeight",
+            )
+            val thumbSize by animateDpAsState(
+                targetValue = if (dragging || focused) 19.dp else 14.dp,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = 700f),
+                label = "seekThumbSize",
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(barHeight)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.White.copy(alpha = 0.26f)),
+            )
+            if (fraction != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(dotFraction)
+                        .height(barHeight)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color.White),
+                )
+            }
+            val thumbX = (maxWidth - thumbSize) * dotFraction
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbX)
+                    .size(thumbSize)
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = formatPlaybackTime(previewPosition),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.62f),
+            )
+            if (dragging || stepsFeedback != 0) {
+                Text(
+                    text = if (stepsFeedback == 0) {
+                        "Drag to seek"
+                    } else {
+                        "\u2248 ${if (stepsFeedback > 0) "+" else ""}${stepsFeedback * (SEEK_STEP_MS / 1000L).toInt()} s"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            } else {
+                Text(
+                    text = duration?.let { formatPlaybackTime(it) } ?: "Duration not reported",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.62f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun overlayTitle(info: TvNowPlaying?, state: TvNowPlayingState): String = when {
+    info != null -> info.title ?: TvAppLabels.labelFor(info.packageName)
+    state is TvNowPlayingState.Watching -> "Nothing is playing"
+    state is TvNowPlayingState.Connecting -> "Checking what's playing…"
+    else -> "Music & media"
+}
+
+private fun overlaySubtitle(info: TvNowPlaying?, state: TvNowPlayingState): String = when {
+    info != null -> nowPlayingSubtitle(info)
+    state is TvNowPlayingState.Watching -> "Start something on the TV and it will show up here."
+    state is TvNowPlayingState.NeedsPermission ->
+        "Allow TV debugging once to show the title, state and progress here."
+    state is TvNowPlayingState.Connecting && state.waitingForApproval ->
+        "Approve the debugging prompt on the TV."
+    state is TvNowPlayingState.Connecting -> "Checking what's playing on the TV…"
+    state is TvNowPlayingState.Unavailable -> state.message
+    else -> "Controls the media app that's playing on your TV."
+}
+
+private fun statusDotColor(status: PlaybackStatus): Color = when (status) {
+    PlaybackStatus.PLAYING -> Color(0xFF4ADE80)
+    PlaybackStatus.BUFFERING -> Color(0xFF7DD3FC)
+    PlaybackStatus.PAUSED -> Color(0xFFFCD34D)
+    PlaybackStatus.FAST_FORWARDING, PlaybackStatus.REWINDING -> Color(0xFF7DD3FC)
+    else -> Color.White.copy(alpha = 0.5f)
 }
 
 private fun nowPlayingSubtitle(info: TvNowPlaying): String {
@@ -1548,38 +2153,52 @@ private fun formatPlaybackTime(ms: Long): String {
     }
 }
 
-/** Combined play/pause glyph (triangle plus two bars) used on the transport keys. */
 @Composable
-private fun PlayPauseGlyph(
-    modifier: Modifier = Modifier,
+private fun PlayerPlayPauseGlyph(
+    playing: Boolean,
     tint: Color,
+    modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val path = Path().apply {
-            moveTo(w * 0.05f, h * 0.14f)
-            lineTo(w * 0.52f, h * 0.50f)
-            lineTo(w * 0.05f, h * 0.86f)
-            close()
+        if (playing) {
+            val barWidth = w * 0.26f
+            val gap = w * 0.18f
+            val top = h * 0.10f
+            val barHeight = h * 0.80f
+            val radius = CornerRadius(barWidth * 0.28f, barWidth * 0.28f)
+            val startX = (w - (barWidth * 2f + gap)) / 2f
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(startX, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = radius,
+            )
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(startX + barWidth + gap, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = radius,
+            )
+        } else {
+            val path = Path().apply {
+                moveTo(w * 0.24f, h * 0.12f)
+                lineTo(w * 0.86f, h * 0.50f)
+                lineTo(w * 0.24f, h * 0.88f)
+                close()
+            }
+            drawPath(path = path, color = tint)
+            drawPath(
+                path = path,
+                color = tint,
+                style = Stroke(
+                    width = w * 0.10f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                ),
+            )
         }
-        drawPath(path = path, color = tint)
-        val barWidth = w * 0.14f
-        val barHeight = h * 0.72f
-        val top = h * 0.14f
-        val radius = CornerRadius(barWidth * 0.4f, barWidth * 0.4f)
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(w * 0.64f, top),
-            size = Size(barWidth, barHeight),
-            cornerRadius = radius,
-        )
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(w * 0.85f, top),
-            size = Size(barWidth, barHeight),
-            cornerRadius = radius,
-        )
     }
 }
 
@@ -1591,7 +2210,7 @@ private fun QuickActionsGrid(viewModel: AppViewModel, haptics: Boolean) {
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             QuickActionButton(
                 icon = Lucide.Input,
@@ -1607,10 +2226,17 @@ private fun QuickActionsGrid(viewModel: AppViewModel, haptics: Boolean) {
                 onClick = viewModel::openApps,
                 modifier = Modifier.weight(1f),
             )
+            QuickActionButton(
+                icon = Lucide.Menu,
+                label = "Menu",
+                haptics = haptics,
+                onClick = { viewModel.keyTap(RemoteKeys.MENU) },
+                modifier = Modifier.weight(1f),
+            )
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             QuickActionButton(
                 icon = Lucide.Wifi,
@@ -1624,18 +2250,6 @@ private fun QuickActionsGrid(viewModel: AppViewModel, haptics: Boolean) {
                 label = "Bluetooth",
                 haptics = haptics,
                 onClick = { viewModel.openTvSettings(TvSettingsTarget.BLUETOOTH) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            QuickActionButton(
-                icon = Lucide.Menu,
-                label = "Menu",
-                haptics = haptics,
-                onClick = { viewModel.keyTap(RemoteKeys.MENU) },
                 modifier = Modifier.weight(1f),
             )
             QuickActionButton(
@@ -1659,27 +2273,44 @@ private fun QuickActionButton(
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = rememberHaptics(haptics)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 900f),
+        label = "quickActionScale",
+    )
     Surface(
         onClick = {
             haptic()
             onClick()
         },
-        modifier = modifier.height(48.dp),
+        interactionSource = interaction,
+        modifier = modifier
+            .height(68.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         shape = RoundedCornerShape(18.dp),
         color = scheme.surfaceVariant,
         contentColor = scheme.onSurface,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.7f)),
     ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1691,6 +2322,7 @@ private fun QuickActionButton(
 private fun VoiceBar(
     voice: VoiceState,
     voiceSupported: Boolean,
+    micBlocked: Boolean,
     haptics: Boolean,
     onPress: () -> Unit,
     onRelease: () -> Unit,
@@ -1748,9 +2380,15 @@ private fun VoiceBar(
             ) {
                 Icon(Lucide.Mic, contentDescription = null, tint = contentColor, modifier = Modifier.size(20.dp))
                 Text(
-                    text = if (voiceSupported) "Hold to talk" else "Voice search not offered by this TV",
+                    text = when {
+                        !voiceSupported -> "Voice search not offered by this TV"
+                        micBlocked -> "Microphone off. Tap to enable"
+                        else -> "Hold to talk"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 

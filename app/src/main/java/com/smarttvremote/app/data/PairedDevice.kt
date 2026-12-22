@@ -57,4 +57,8 @@ data class AppSettings(
     val showOtherDevices: Boolean = true,
     /** Paired TV whose ADB debugging key was already approved on the TV. */
     val adbApprovedDeviceId: String = "",
+    /** Set once the microphone permission request was answered; avoids nagging on every press. */
+    val micPromptDismissed: Boolean = false,
+    /** Four quick-launch package names beside the Power button. */
+    val customShortcuts: List<String> = AppShortcuts.DEFAULTS,
 )

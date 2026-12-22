@@ -99,19 +99,48 @@ class AdbConnectionManager(
         block: suspend (AdbClient) -> T,
     ): T = mutex.withLock {
         active = true
+        val first = try {
+            ensureClient(device, timeoutMs, onAuthPrompt, attempt = 1)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val message = (e as? AdbException)?.message ?: e.message ?: "Debugging bridge failed"
+            _state.value = AdbLinkState.Failed(device.id, message)
+            throw e
+        }
         try {
-            val first = ensureClient(device, timeoutMs, onAuthPrompt, attempt = 1)
+            return@withLock withContext(Dispatchers.IO) { block(first) }
+        } catch (e: AdbException) {
+            closeLocked("command failed (${e.failure})")
+            if (!shouldReconnect(e)) {
+                _state.value = AdbLinkState.Failed(device.id, e.message ?: "Debugging bridge failed")
+                throw e
+            }
+            log("Reconnecting to ${device.host} with saved ADB key after ${e.failure}")
+            _state.value = AdbLinkState.Reconnecting(device.id, attempt = 2)
+            val second = try {
+                ensureClient(device, timeoutMs, onAuthPrompt, attempt = 2)
+            } catch (t: Throwable) {
+                if (t !is CancellationException) {
+                    val message = (t as? AdbException)?.message ?: t.message ?: "Debugging bridge failed"
+                    _state.value = AdbLinkState.Failed(device.id, message)
+                }
+                throw t
+            }
             try {
-                return@withLock withContext(Dispatchers.IO) { block(first) }
-            } catch (e: AdbException) {
-                closeLocked("command failed (${e.failure})")
-                if (!shouldReconnect(e)) throw e
-                log("Reconnecting to ${device.host} with saved ADB key after ${e.failure}")
-                _state.value = AdbLinkState.Reconnecting(device.id, attempt = 2)
-                val second = ensureClient(device, timeoutMs, onAuthPrompt, attempt = 2)
                 return@withLock withContext(Dispatchers.IO) { block(second) }
+            } catch (t: Throwable) {
+                closeLocked("retry failed: ${t.message ?: t::class.simpleName}")
+                if (t !is CancellationException) {
+                    val message = (t as? AdbException)?.message ?: t.message ?: "Debugging bridge failed"
+                    _state.value = AdbLinkState.Failed(device.id, message)
+                }
+                throw t
             }
         } catch (e: CancellationException) {
+            // The command was interrupted mid-stream; the socket framing may be
+            // out of sync, so close it. A later command reconnects with the same
+            // saved key and does not trigger the TV dialog again.
             closeLocked("cancelled")
             throw e
         } catch (e: Throwable) {

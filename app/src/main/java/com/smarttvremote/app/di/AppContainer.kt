@@ -70,10 +70,12 @@ class AppContainer(context: Context) {
         onApproved = onAdbApproved,
     )
 
-    /** Lists and starts the TV's real apps over ADB (opt-in, no TV-side install). */
+    /** Lists, launches, installs and uninstalls the TV's real apps over ADB. */
     val tvApps = TvAppsManager(
         session = adbConnection,
         scope = scope,
+        contentResolver = appContext.contentResolver,
+        installWorkDir = java.io.File(appContext.cacheDir, "tv-install"),
     )
 
     /** Reads the TV's media session over ADB while the Music tab is open. */

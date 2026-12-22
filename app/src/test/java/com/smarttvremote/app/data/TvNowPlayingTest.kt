@@ -167,6 +167,34 @@ class TvNowPlayingTest {
     }
 
     @Test
+    fun extrapolatesPositionOnlyWhenTheTvReportsAMovingPosition() {
+        val advancing = TvNowPlaying(
+            packageName = "com.google.android.youtube.tv",
+            title = "Me at the zoo",
+            artist = null,
+            album = null,
+            status = PlaybackStatus.PLAYING,
+            positionMs = 10_000,
+            durationMs = null,
+            speed = 1.0f,
+            updatedElapsedMs = 0L,
+            positionAdvancing = true,
+        )
+        assertEquals(10_000L, advancing.positionAt(1_000, 1_000))
+        assertEquals(15_000L, advancing.positionAt(1_000, 6_000))
+        assertNull(advancing.progressAt(1_000, 6_000))
+
+        val stalled = advancing.copy(positionAdvancing = false)
+        assertEquals(10_000L, stalled.positionAt(1_000, 6_000))
+
+        val paused = advancing.copy(status = PlaybackStatus.PAUSED)
+        assertEquals(10_000L, paused.positionAt(1_000, 6_000))
+
+        val withDuration = advancing.copy(durationMs = 60_000)
+        assertEquals(0.25f, withDuration.progressAt(1_000, 6_000)!!, 0.0001f)
+    }
+
+    @Test
     fun keepsSessionWithoutMetadataSoStateIsStillTruthful() {
         val dump = dump(
             session(pkg = "com.example.buffering", state = "BUFFERING(6)", speed = 0.0f, metadata = null),
@@ -178,5 +206,21 @@ class TvNowPlayingTest {
         assertNull(info.artist)
         assertNull(info.album)
         assertEquals(PlaybackStatus.BUFFERING, info.status)
+    }
+
+    @Test
+    fun seekKeyStepsConvertsClickTargetToApproximateKeyTaps() {
+        // 600 s media, 10 s per key: clicking 30% ahead asks for 18 steps, capped at 12.
+        assertEquals(12, seekKeySteps(0.1f, 0.4f, 600_000L))
+        // 100 s media: from 10% to 50% is 40 s = 4 steps.
+        assertEquals(4, seekKeySteps(0.1f, 0.5f, 100_000L))
+        assertEquals(-3, seekKeySteps(0.5f, 0.2f, 100_000L))
+        assertEquals(0, seekKeySteps(0.5f, 0.5f, 100_000L))
+        // Clamps out-of-range fractions instead of overshooting.
+        assertEquals(0, seekKeySteps(0f, -1f, 100_000L))
+        assertEquals(0, seekKeySteps(1f, 2f, 100_000L))
+        // Without a reported duration no honest target can be computed.
+        assertNull(seekKeySteps(0.1f, 0.9f, null))
+        assertNull(seekKeySteps(0.1f, 0.9f, 0L))
     }
 }

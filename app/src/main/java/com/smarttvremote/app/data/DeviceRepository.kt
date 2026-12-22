@@ -41,6 +41,8 @@ class DeviceRepository(context: Context) {
             autoReconnect = prefs[KEY_AUTO_RECONNECT] ?: true,
             showOtherDevices = prefs[KEY_SHOW_OTHER] ?: true,
             adbApprovedDeviceId = prefs[KEY_ADB_APPROVED] ?: "",
+            micPromptDismissed = prefs[KEY_MIC_DISMISSED] ?: false,
+            customShortcuts = AppShortcuts.decode(prefs[KEY_CUSTOM_SHORTCUTS]),
         )
     }
 
@@ -117,6 +119,8 @@ class DeviceRepository(context: Context) {
                 autoReconnect = prefs[KEY_AUTO_RECONNECT] ?: true,
                 showOtherDevices = prefs[KEY_SHOW_OTHER] ?: true,
                 adbApprovedDeviceId = prefs[KEY_ADB_APPROVED] ?: "",
+                micPromptDismissed = prefs[KEY_MIC_DISMISSED] ?: false,
+                customShortcuts = AppShortcuts.decode(prefs[KEY_CUSTOM_SHORTCUTS]),
             )
             val next = transform(current)
             prefs[KEY_THEME] = next.themeMode.wire
@@ -126,6 +130,8 @@ class DeviceRepository(context: Context) {
             prefs[KEY_SHOW_OTHER] = next.showOtherDevices
             if (next.adbApprovedDeviceId.isBlank()) prefs.remove(KEY_ADB_APPROVED)
             else prefs[KEY_ADB_APPROVED] = next.adbApprovedDeviceId
+            prefs[KEY_MIC_DISMISSED] = next.micPromptDismissed
+            prefs[KEY_CUSTOM_SHORTCUTS] = AppShortcuts.encode(next.customShortcuts)
         }
     }
 
@@ -139,5 +145,7 @@ class DeviceRepository(context: Context) {
         val KEY_AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
         val KEY_SHOW_OTHER = booleanPreferencesKey("show_other_devices")
         val KEY_ADB_APPROVED = stringPreferencesKey("adb_approved_device_id")
+        val KEY_MIC_DISMISSED = booleanPreferencesKey("mic_prompt_dismissed")
+        val KEY_CUSTOM_SHORTCUTS = stringPreferencesKey("custom_app_shortcuts")
     }
 }

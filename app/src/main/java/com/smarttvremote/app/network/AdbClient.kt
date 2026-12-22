@@ -170,9 +170,12 @@ object AdbPublicKey {
 }
 
 /**
- * Minimal ADB host client used only to read the TV's launcher list and start
- * apps. It reuses the phone's paired RSA identity as its ADB key, so the TV
- * asks for approval once ("Always allow from this computer") and remembers it.
+ * Minimal ADB host client used for the TV's debugging bridge: reading and
+ * starting apps, uninstalling, pushing an APK to install, opening settings
+ * panels and reading the media session. The connection itself is owned by
+ * [AdbConnectionManager] and authenticated with the persistent key from
+ * [com.smarttvremote.app.security.AdbIdentityStore], so the TV only asks for
+ * approval once.
  *
  * Not thread-safe: one connection is driven by one coroutine on an IO thread.
  * All reads poll with a short socket timeout so cancellation and deadlines are
@@ -357,6 +360,178 @@ class AdbClient(
         return output.toString(Charsets.UTF_8.name())
     }
 
+    /**
+     * Pushes [length] bytes from [source] to [remotePath] on the TV using the
+     * ADB sync protocol (`sync:` service, SEND / DATA / DONE). Used to copy an
+     * APK to `/data/local/tmp` before `pm install`.
+     *
+     * The device must accept the sync v1 SEND request format
+     * (`path,decimal-mode\0`), which every Android 5+ `adbd` supports.
+     */
+    fun push(
+        source: InputStream,
+        length: Long,
+        remotePath: String,
+        timeoutMs: Long = PUSH_TIMEOUT_MS,
+        onProgress: (Float) -> Unit = {},
+    ) {
+        require(length >= 0) { "Negative file length" }
+        require(remotePath.startsWith("/")) { "Remote path must be absolute" }
+        require(remotePath.length <= 900) { "Remote path is too long" }
+        require('\u0000' !in remotePath) { "Remote path contains NUL" }
+        val sock = socket
+        val stream = input
+        if (sock == null || stream == null || sock.isClosed) {
+            throw AdbException(AdbFailure.PROTOCOL, "The debugging connection is not open.")
+        }
+
+        val localId = nextLocalId++
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        val replies = ArrayDeque<ByteArray>()
+        var remoteId = -1
+
+        fun closeStream() {
+            if (remoteId >= 0) runCatching { send(A_CLSE, localId, remoteId, EMPTY) }
+        }
+
+        try {
+            send(A_OPEN, localId, 0, "sync:\u0000".toByteArray(Charsets.US_ASCII))
+
+            fun handleIncoming(packet: Packet) {
+                when (packet.command) {
+                    A_WRTE -> if (packet.arg1 == localId) {
+                        replies.addLast(packet.data)
+                        send(A_OKAY, localId, packet.arg0, EMPTY)
+                    }
+                    else -> Unit
+                }
+            }
+
+            while (remoteId < 0) {
+                val packet = readPacket(deadline, idleAllowed = true) ?: continue
+                when (packet.command) {
+                    A_OKAY -> if (packet.arg1 == localId) remoteId = packet.arg0
+                    A_WRTE -> handleIncoming(packet)
+                    A_CLSE -> if (packet.arg1 == localId) {
+                        throw AdbException(AdbFailure.SHELL, "The TV closed the file transfer.")
+                    }
+                    else -> Unit
+                }
+            }
+
+            fun awaitAck() {
+                while (true) {
+                    val packet = readPacket(deadline, idleAllowed = true) ?: continue
+                    when (packet.command) {
+                        A_OKAY -> if (packet.arg1 == localId) return
+                        A_WRTE -> handleIncoming(packet)
+                        A_CLSE -> if (packet.arg1 == localId) {
+                            throw AdbException(AdbFailure.SHELL, "The TV closed the file transfer.")
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+
+            fun sendSync(payload: ByteArray) {
+                send(A_WRTE, localId, remoteId, payload)
+                awaitAck()
+            }
+
+            fun readSyncReply(): ByteArray {
+                while (replies.isEmpty()) {
+                    val packet = readPacket(deadline, idleAllowed = true) ?: continue
+                    when (packet.command) {
+                        A_WRTE -> handleIncoming(packet)
+                        A_OKAY -> Unit
+                        A_CLSE -> if (packet.arg1 == localId) {
+                            throw AdbException(AdbFailure.SHELL, "The TV closed the file transfer.")
+                        }
+                        else -> Unit
+                    }
+                }
+                return replies.removeFirst()
+            }
+
+            val pathBytes = (remotePath + ",33188\u0000").toByteArray(Charsets.UTF_8)
+            val sendRequest = ByteArray(8 + pathBytes.size)
+            "SEND".toByteArray(Charsets.US_ASCII).copyInto(sendRequest, 0)
+            putIntLe(sendRequest, 4, pathBytes.size)
+            pathBytes.copyInto(sendRequest, 8)
+            sendSync(sendRequest)
+
+            val buffer = ByteArray(SYNC_DATA_MAX)
+            var remaining = length
+            var sent = 0L
+            while (remaining > 0) {
+                val want = minOf(remaining, buffer.size.toLong()).toInt()
+                var read = 0
+                while (read < want) {
+                    if (!isActive()) throw CancellationException("ADB operation cancelled")
+                    val count = source.read(buffer, read, want - read)
+                    if (count < 0) {
+                        throw AdbException(AdbFailure.SHELL, "The APK file ended before it could be sent.")
+                    }
+                    read += count
+                }
+                val packet = ByteArray(8 + read)
+                "DATA".toByteArray(Charsets.US_ASCII).copyInto(packet, 0)
+                putIntLe(packet, 4, read)
+                buffer.copyInto(packet, 8, 0, read)
+                sendSync(packet)
+                remaining -= read
+                sent += read
+                onProgress((sent.toFloat() / length.toFloat()).coerceIn(0f, 1f))
+            }
+
+            val done = ByteArray(8)
+            "DONE".toByteArray(Charsets.US_ASCII).copyInto(done, 0)
+            putIntLe(done, 4, (System.currentTimeMillis() / 1000L).toInt())
+            sendSync(done)
+
+            val reply = readSyncReply()
+            if (reply.size < 8) {
+                throw AdbException(AdbFailure.SHELL, "The TV sent an invalid file-transfer reply.")
+            }
+            val replyId = String(reply, 0, 4, Charsets.US_ASCII)
+            when (replyId) {
+                "OKAY" -> Unit
+                "FAIL" -> {
+                    val messageLength = getIntLe(reply, 4)
+                    val message = if (messageLength > 0 && 8 + messageLength <= reply.size) {
+                        String(reply, 8, messageLength, Charsets.UTF_8)
+                    } else {
+                        "unknown error"
+                    }
+                    throw AdbException(AdbFailure.SHELL, "The TV couldn't receive the APK: $message")
+                }
+                else -> throw AdbException(
+                    AdbFailure.SHELL,
+                    "The TV sent an unexpected file-transfer reply ($replyId).",
+                )
+            }
+            closeStream()
+        } catch (e: CancellationException) {
+            closeStream()
+            throw e
+        } catch (e: AdbException) {
+            closeStream()
+            throw e
+        } catch (e: EOFException) {
+            throw AdbException(AdbFailure.SHELL, "The TV closed the debugging connection.", e)
+        } catch (e: SocketTimeoutException) {
+            closeStream()
+            throw AdbException(AdbFailure.TIMEOUT, "The APK transfer timed out.", e)
+        } catch (e: java.io.IOException) {
+            closeStream()
+            throw AdbException(
+                AdbFailure.SHELL,
+                "The APK transfer failed: ${e.message ?: "I/O error"}",
+                e,
+            )
+        }
+    }
+
     override fun close() {
         runCatching { socket?.close() }
         socket = null
@@ -473,11 +648,13 @@ class AdbClient(
         const val DEFAULT_PORT = 5555
         const val AUTH_TIMEOUT_MS = 90_000L
         const val SHELL_TIMEOUT_MS = 20_000L
+        const val PUSH_TIMEOUT_MS = 180_000L
         private const val CONNECT_TIMEOUT_MS = 4_000
         private const val READ_POLL_MS = 250
         private const val MAX_PACKET_BYTES = 1024 * 1024
         private const val MAX_OUTPUT_BYTES = 2 * 1024 * 1024
         private const val MAX_DATA = 256 * 1024
+        private const val SYNC_DATA_MAX = 64 * 1024
 
         private const val A_CNXN = 0x4e584e43
         private const val A_OPEN = 0x4e45504f

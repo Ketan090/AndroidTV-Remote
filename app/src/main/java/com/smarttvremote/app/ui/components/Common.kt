@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -484,4 +485,22 @@ fun SpacerHeight(height: Dp) {
 @Composable
 fun SpacerWidth(width: Dp) {
     Spacer(Modifier.width(width))
+}
+
+/** Two-letter monogram shown for apps without a real icon. */
+fun appMonogram(label: String): String {
+    val words = label.split(Regex("\\s+")).filter { it.isNotBlank() }
+    return when {
+        words.isEmpty() -> "?"
+        words.size >= 2 -> (words[0].take(1) + words[1].take(1)).uppercase()
+        else -> words[0].take(2).uppercase()
+    }
+}
+
+/** Stable accent colour for an app monogram, derived from the package name. */
+@Composable
+fun appMonogramColor(packageName: String, scheme: ColorScheme): Color {
+    val palette = listOf(scheme.primary, scheme.secondary, scheme.tertiary)
+    val index = (packageName.hashCode() and 0x7fffffff) % palette.size
+    return palette[index]
 }

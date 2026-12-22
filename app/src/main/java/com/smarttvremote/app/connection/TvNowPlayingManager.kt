@@ -1,6 +1,7 @@
 package com.smarttvremote.app.connection
 
 import com.smarttvremote.app.data.PairedDevice
+import com.smarttvremote.app.data.PlaybackStatus
 import com.smarttvremote.app.data.TvNowPlaying
 import com.smarttvremote.app.data.TvNowPlayingParser
 import com.smarttvremote.app.network.AdbClient
@@ -45,6 +46,7 @@ class TvNowPlayingManager(
 
     private var job: Job? = null
     private var currentDeviceId: String? = null
+    private var lastInfo: TvNowPlaying? = null
 
     /** Starts watching when the TV's debugging bridge was already approved. */
     fun watch(device: PairedDevice, approved: Boolean) {
@@ -70,9 +72,14 @@ class TvNowPlayingManager(
     private fun cancelJob() {
         job?.cancel()
         job = null
+        lastInfo = null
     }
 
     private fun connectAndPoll(device: PairedDevice) {
+        // Pressing "Show what's playing" / Retry again while the TV dialog is
+        // open must not cancel and restart the handshake: that would close the
+        // socket and make the TV show a fresh authorization dialog each time.
+        if (job?.isActive == true && currentDeviceId == device.id) return
         cancelJob()
         currentDeviceId = device.id
         _state.value = TvNowPlayingState.Connecting(waitingForApproval = false)
@@ -89,7 +96,10 @@ class TvNowPlayingManager(
                         client.shell(MEDIA_SESSION_DUMP, timeoutMs = POLL_TIMEOUT_MS)
                     }
                     if (!isActive) break
-                    _state.value = TvNowPlayingState.Watching(TvNowPlayingParser.parse(dump))
+                    val parsed = TvNowPlayingParser.parse(dump)
+                    val tracked = parsed?.let { info -> markAdvancing(info) }
+                    lastInfo = tracked
+                    _state.value = TvNowPlayingState.Watching(tracked)
                     delay(POLL_INTERVAL_MS)
                 }
             } catch (e: CancellationException) {
@@ -106,6 +116,29 @@ class TvNowPlayingManager(
                 }
             }
         }
+    }
+
+    /**
+     * Decides whether the TV's reported position is genuinely moving. YouTube
+     * advances `position` on every poll; VLC always reports `position=0`, so
+     * extrapolating from it would fake progress. A position that changes
+     * between two polls of the same session is trusted from then on.
+     */
+    private fun markAdvancing(info: TvNowPlaying): TvNowPlaying {
+        val previous = lastInfo
+        val sameSession = previous != null &&
+            previous.packageName == info.packageName &&
+            previous.title == info.title
+        val advancing = if (info.status == PlaybackStatus.PLAYING && info.speed > 0f) {
+            if (sameSession && previous != null) {
+                info.positionMs > 0L && info.positionMs != previous.positionMs
+            } else {
+                info.positionMs > 0L
+            }
+        } else {
+            false
+        }
+        return info.copy(positionAdvancing = advancing)
     }
 
     private fun reasonFor(e: AdbException): String = when (e.failure) {

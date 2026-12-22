@@ -1,9 +1,11 @@
 package com.smarttvremote.app.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.smarttvremote.app.RemoteApp
+import com.smarttvremote.app.connection.ApkInstallState
 import com.smarttvremote.app.connection.ConnectionState
 import com.smarttvremote.app.connection.MessageTone
 import com.smarttvremote.app.connection.QualityScore
@@ -11,10 +13,12 @@ import com.smarttvremote.app.connection.TvAppsState
 import com.smarttvremote.app.connection.TvNowPlayingState
 import com.smarttvremote.app.connection.TvSettingsTarget
 import com.smarttvremote.app.connection.UiMessage
+import com.smarttvremote.app.data.AppShortcuts
 import com.smarttvremote.app.data.PairedDevice
 import com.smarttvremote.app.data.RemoteLayout
 import com.smarttvremote.app.data.ThemeMode
 import com.smarttvremote.app.data.TvApp
+import com.smarttvremote.app.data.TvAppLabels
 import com.smarttvremote.app.network.DiscoveredTv
 import com.smarttvremote.app.network.PairingClient
 import com.smarttvremote.app.network.PairingException
@@ -92,6 +96,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val voice = container.connection.voice
     val metrics = container.connection.metrics
     val tvApps: StateFlow<TvAppsState> = container.tvApps.state
+    val installState: StateFlow<ApkInstallState> = container.tvApps.installState
+    val uninstallingPackages: StateFlow<Set<String>> = container.tvApps.uninstallingPackages
     val nowPlaying: StateFlow<TvNowPlayingState> = container.nowPlaying.state
     val adbState = container.adbConnection.state
     val adbLogs = container.adbConnection.logs
@@ -189,6 +195,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         container.tvApps.cancelLoad()
         container.tvApps.cancelSettings()
+        container.tvApps.cancelInstall()
+        container.tvApps.cancelUninstalls()
         container.nowPlaying.stop()
         container.adbConnection.close()
         container.connection.onBackground()
@@ -608,6 +616,99 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun installApkOnTv(uri: Uri) {
+        val device = activeDevice.value ?: devices.value.firstOrNull()
+        if (device == null) {
+            show("Pair a TV first.", MessageTone.INFO)
+            return
+        }
+        container.tvApps.installApk(
+            device = device,
+            uri = uri,
+            onWaitingForApproval = {
+                show("Approve the debugging prompt on the TV to install the APK.", MessageTone.INFO)
+            },
+            onResult = { ok, message ->
+                show(message, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
+            },
+        )
+    }
+
+    fun cancelTvApkInstall() = container.tvApps.cancelInstall()
+
+    fun uninstallTvApp(app: TvApp) {
+        val device = activeDevice.value ?: devices.value.firstOrNull()
+        if (device == null) {
+            show("Pair a TV first.", MessageTone.INFO)
+            return
+        }
+        container.tvApps.uninstall(
+            device = device,
+            app = app,
+            onWaitingForApproval = {
+                show("Approve the debugging prompt on the TV to uninstall ${app.label}.", MessageTone.INFO)
+            },
+            onResult = { ok, message ->
+                show(message, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
+            },
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Custom app shortcuts and microphone prompt
+    // ------------------------------------------------------------------
+
+    fun setCustomShortcut(index: Int, packageName: String) {
+        if (index !in 0 until AppShortcuts.SLOT_COUNT) return
+        if (!AppShortcuts.isValidPackage(packageName)) return
+        viewModelScope.launch {
+            container.repository.updateSettings { current ->
+                val updated = current.customShortcuts.toMutableList()
+                while (updated.size < AppShortcuts.SLOT_COUNT) updated.add(AppShortcuts.DEFAULTS[updated.size])
+                updated[index] = packageName
+                current.copy(customShortcuts = AppShortcuts.normalize(updated))
+            }
+        }
+    }
+
+    fun resetCustomShortcuts() {
+        viewModelScope.launch {
+            container.repository.updateSettings { it.copy(customShortcuts = AppShortcuts.DEFAULTS) }
+        }
+    }
+
+    fun launchShortcut(packageName: String) {
+        val device = activeDevice.value ?: devices.value.firstOrNull()
+        if (device == null) {
+            show("Pair a TV first.", MessageTone.INFO)
+            return
+        }
+        if (!AppShortcuts.isValidPackage(packageName)) {
+            show("That app shortcut isn't a valid package name.", MessageTone.ERROR)
+            return
+        }
+        val label = TvAppLabels.labelFor(packageName)
+        container.tvApps.launchPackage(
+            device = device,
+            packageName = packageName,
+            label = label,
+            onWaitingForApproval = {
+                show("Approve debugging on the TV to open $label.", MessageTone.INFO)
+            },
+            onResult = { ok, message ->
+                show(message, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
+            },
+        )
+    }
+
+    /** Remembers that the microphone prompt was already shown so it never nags again. */
+    fun dismissMicPrompt() {
+        if (settings.value.micPromptDismissed) return
+        viewModelScope.launch {
+            container.repository.updateSettings { it.copy(micPromptDismissed = true) }
+        }
+    }
+
     // ------------------------------------------------------------------
     // Now playing (read over the TV debugging bridge while Music is open)
     // ------------------------------------------------------------------
@@ -680,6 +781,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         container.discovery.stop()
         container.tvApps.cancelLoad()
         container.tvApps.cancelSettings()
+        container.tvApps.cancelInstall()
+        container.tvApps.cancelUninstalls()
         container.nowPlaying.stop()
         container.adbConnection.close()
         container.connection.onBackground()
