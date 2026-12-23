@@ -59,6 +59,10 @@ class TvNowPlayingManager(
     /** Wakes the polling loop early after a user action so the UI reflects it at once. */
     private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
 
+    /** Reads the player UI once on the next poll (passive dump, never sends keys). */
+    @Volatile
+    private var scrapeRequested = false
+
     @Volatile
     private var currentDeviceId: String? = null
 
@@ -110,7 +114,9 @@ class TvNowPlayingManager(
      * the polling delay. Coalesces multiple requests into one.
      */
     fun refresh() {
-        if (job?.isActive == true) refreshRequests.trySend(Unit)
+        if (job?.isActive != true) return
+        scrapeRequested = true
+        refreshRequests.trySend(Unit)
     }
 
     private suspend fun awaitNextPoll() {
@@ -130,6 +136,7 @@ class TvNowPlayingManager(
         lastInfo = null
         sessionKey = null
         cachedSeekUi = null
+        scrapeRequested = false
         refreshRequests.tryReceive()
     }
 
@@ -144,8 +151,6 @@ class TvNowPlayingManager(
         _state.value = TvNowPlayingState.Connecting(waitingForApproval = false)
         job = scope.launch {
             try {
-                var tick = 0
-                var revealAttempts = 0
                 while (isActive) {
                     val activeDevice = currentDevice ?: break
                     val dump = session.withClient(
@@ -166,13 +171,11 @@ class TvNowPlayingManager(
                     if (sessionChanged) {
                         sessionKey = key
                         lastInfo = null
-                        revealAttempts = 0
                     }
 
                     if (parsed == null) {
                         lastInfo = null
                         _state.value = TvNowPlayingState.Watching(null)
-                        tick++
                         awaitNextPoll()
                         continue
                     }
@@ -187,33 +190,17 @@ class TvNowPlayingManager(
                     lastInfo = tracked
                     _state.value = TvNowPlayingState.Watching(tracked)
 
-                    val hasNoDuration = tracked.durationMs == null
+                    // Never send keys to the TV from here: opening the tab must
+                    // not pause, seek or otherwise disturb what is playing.
+                    // The player UI is only read passively, and only once after
+                    // a user action (a dump sends nothing), which is exactly
+                    // when the TV's controls are visible and show the real
+                    // duration.
                     val canScrapeUi = tracked.packageName in UI_SCRAPE_PACKAGES
-                    val pauseForScrape = tracked.status == PlaybackStatus.PLAYING
-                    if (hasNoDuration && canScrapeUi && sessionChanged) {
-                        // The player shows a duration that its media session
-                        // hides (SmartTube). Reveal the TV controls and read the
-                        // real time labels / seek-bar bounds.
-                        revealAttempts++
-                        scrapeUi(activeDevice, reveal = true, pauseFirst = pauseForScrape)
-                            ?.let { applyUi(it) }
-                    } else if (hasNoDuration && canScrapeUi && !sessionChanged &&
-                        tick > 0 && tick % UI_REVEAL_RETRY_TICKS == 0 &&
-                        revealAttempts < MAX_REVEAL_ATTEMPTS
-                    ) {
-                        // The first reveal can happen while the player is still
-                        // buffering or showing an ad; retry a few times so the
-                        // seek bar picks up the real duration and position.
-                        revealAttempts++
-                        scrapeUi(activeDevice, reveal = true, pauseFirst = pauseForScrape)
-                            ?.let { applyUi(it) }
+                    if (canScrapeUi && scrapeRequested) {
+                        scrapeRequested = false
+                        scrapeUi(activeDevice)?.let { applyUi(it) }
                     }
-                    // UI hierarchies are slow to dump on the TV, so only walk
-                    // them while the duration is still unknown (a playing
-                    // SmartTube is briefly paused for each reveal). Once the
-                    // duration is known polling is just the fast media-session
-                    // dump and never touches the TV UI or pauses playback.
-                    tick++
                     awaitNextPoll()
                 }
             } catch (e: CancellationException) {
@@ -345,21 +332,13 @@ class TvNowPlayingManager(
         }
     }
 
-    private suspend fun scrapeUi(
-        device: PairedDevice,
-        reveal: Boolean,
-        pauseFirst: Boolean,
-    ): TvPlayerUi? = try {
+    private suspend fun scrapeUi(device: PairedDevice): TvPlayerUi? = try {
         session.withClient(
             device = device,
             timeoutMs = AdbClient.AUTH_TIMEOUT_MS,
             onAuthPrompt = {},
         ) { client ->
-            if (reveal) {
-                revealAndDumpPlayerUi(client, pauseFirst).ui
-            } else {
-                dumpPlayerUi(client)
-            }
+            dumpPlayerUi(client)
         }
     } catch (e: CancellationException) {
         throw e
@@ -498,8 +477,6 @@ class TvNowPlayingManager(
         const val UI_TIMEOUT_MS = 8_000L
         const val TAP_TIMEOUT_MS = 4_000L
         const val UI_DUMP_ATTEMPTS = 2
-        const val UI_REVEAL_RETRY_TICKS = 4
-        const val MAX_REVEAL_ATTEMPTS = 4
         const val MAX_CACHED_DURATIONS = 24
         val UI_SCRAPE_PACKAGES = setOf(
             "org.smarttube.stable",

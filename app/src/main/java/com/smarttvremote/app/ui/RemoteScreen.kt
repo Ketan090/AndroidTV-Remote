@@ -3,6 +3,8 @@ package com.smarttvremote.app.ui
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
@@ -120,8 +122,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -1512,6 +1515,7 @@ private fun MediaTab(viewModel: AppViewModel, haptics: Boolean) {
     val tvScreen by viewModel.tvScreen.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var screenOpen by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         viewModel.startNowPlayingWatch()
         onDispose {
@@ -1563,9 +1567,12 @@ private fun MediaTab(viewModel: AppViewModel, haptics: Boolean) {
             ScreenActionTile(
                 icon = Lucide.Tv,
                 label = "TV screen",
-                active = tvScreen !is TvScreenState.Off,
+                active = screenOpen,
                 haptics = haptics,
-                onClick = viewModel::toggleTvScreen,
+                onClick = {
+                    screenOpen = true
+                    if (tvScreen is TvScreenState.Off) viewModel.toggleTvScreen()
+                },
                 modifier = Modifier.weight(1f),
             )
             ScreenActionTile(
@@ -1590,12 +1597,21 @@ private fun MediaTab(viewModel: AppViewModel, haptics: Boolean) {
                 modifier = Modifier.weight(1f),
             )
         }
-        if (tvScreen !is TvScreenState.Off) {
-            TvScreenPreview(
+        if (screenOpen) {
+            TvScreenDialog(
                 state = tvScreen,
                 haptics = haptics,
-                onClose = viewModel::stopTvScreen,
+                onClose = {
+                    screenOpen = false
+                    viewModel.stopTvScreen()
+                },
                 onRetry = viewModel::retryTvScreen,
+                onKey = viewModel::keyTap,
+                onOpenSettings = {
+                    screenOpen = false
+                    viewModel.stopTvScreen()
+                    viewModel.openSettings()
+                },
             )
         }
     }
@@ -2080,106 +2096,217 @@ private fun ScreenActionTile(
     }
 }
 
+/**
+ * Full-screen live view of the TV with the real remote controls around it:
+ * D-pad cluster on top, display tools (fit/fill, rotate, mute, play/pause),
+ * the TV frame in the middle and Settings/Home/Back/Close at the bottom.
+ * Everything sends real keys except the local display toggles.
+ */
 @Composable
-private fun TvScreenPreview(
+private fun TvScreenDialog(
     state: TvScreenState,
     haptics: Boolean,
     onClose: () -> Unit,
     onRetry: () -> Unit,
+    onKey: (Int) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(24.dp)
-    val previewShape = RoundedCornerShape(14.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(scheme.surface)
-            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.8f), shape)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        var fit by remember { mutableStateOf(true) }
+        var rotation by remember { mutableIntStateOf(0) }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0A0B0D))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ViewerSquareKey(Lucide.ArrowUp, "Up", haptics) { onKey(RemoteKeys.DPAD_UP) }
+                ViewerSquareKey(Lucide.ArrowLeft, "Left", haptics) { onKey(RemoteKeys.DPAD_LEFT) }
+                ViewerSquareKey(null, "OK", haptics) { onKey(RemoteKeys.DPAD_CENTER) }
+                ViewerSquareKey(Lucide.ArrowRight, "Right", haptics) { onKey(RemoteKeys.DPAD_RIGHT) }
+                ViewerSquareKey(Lucide.ArrowDown, "Down", haptics) { onKey(RemoteKeys.DPAD_DOWN) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                ViewerRoundKey(
+                    icon = Lucide.Maximize,
+                    contentDescription = if (fit) "Fill the screen" else "Fit the screen",
+                    haptics = haptics,
+                ) { fit = !fit }
+                ViewerRoundKey(
+                    icon = Lucide.RotateCw,
+                    contentDescription = "Rotate the screen",
+                    haptics = haptics,
+                ) { rotation = (rotation + 90) % 360 }
+                ViewerRoundKey(
+                    icon = Lucide.VolumeOff,
+                    contentDescription = "Mute the TV",
+                    haptics = haptics,
+                ) { onKey(RemoteKeys.VOLUME_MUTE) }
+                ViewerRoundKey(
+                    icon = Lucide.Play,
+                    contentDescription = "Play or pause",
+                    haptics = haptics,
+                ) { onKey(RemoteKeys.MEDIA_PLAY_PAUSE) }
+            }
             Box(
                 modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (state is TvScreenState.Live) Color(0xFF4ADE80)
-                        else Color.White.copy(alpha = 0.4f),
-                    ),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "TV screen",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                onClick = onClose,
-                shape = CircleShape,
-                contentPadding = PaddingValues(8.dp),
-            ) {
-                Icon(
-                    imageVector = Lucide.Close,
-                    contentDescription = "Close TV screen",
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-        when (state) {
-            is TvScreenState.Live -> Image(
-                bitmap = state.frame.asImageBitmap(),
-                contentDescription = "Live TV screen",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(previewShape)
-                    .background(Color.Black),
-            )
-            TvScreenState.Starting -> Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(previewShape)
-                    .background(Color.Black),
+                    .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "Connecting to the TV…",
-                    color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-            is TvScreenState.Failed -> Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(previewShape)
-                    .background(Color.Black)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = state.message,
-                    color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onRetry) {
-                    Text("Retry", fontWeight = FontWeight.SemiBold)
+                when (state) {
+                    is TvScreenState.Live -> {
+                        val frame = state.frame
+                        val shown = remember(frame, rotation) {
+                            if (rotation == 0) {
+                                frame
+                            } else {
+                                Bitmap.createBitmap(
+                                    frame,
+                                    0,
+                                    0,
+                                    frame.width,
+                                    frame.height,
+                                    Matrix().apply { postRotate(rotation.toFloat()) },
+                                    true,
+                                )
+                            }
+                        }
+                        Image(
+                            bitmap = shown.asImageBitmap(),
+                            contentDescription = "Live TV screen",
+                            contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    TvScreenState.Starting -> Text(
+                        text = "Connecting to the TV…",
+                        color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    is TvScreenState.Failed -> Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = state.message,
+                            color = Color.White.copy(alpha = 0.8f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        TextButton(onClick = onRetry) {
+                            Text("Retry", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    TvScreenState.Off -> Unit
                 }
             }
-            TvScreenState.Off -> Unit
+            Text(
+                text = "Protected video may appear black: the TV hides DRM playback from screen capture.",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.5f),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ViewerRoundKey(Lucide.Settings, "Settings", haptics, onOpenSettings)
+                ViewerRoundKey(Lucide.Home, "Home", haptics) { onKey(RemoteKeys.HOME) }
+                ViewerRoundKey(Lucide.ArrowLeft, "Back", haptics) { onKey(RemoteKeys.BACK) }
+                ViewerRoundKey(Lucide.Close, "Close TV screen", haptics, onClose)
+            }
         }
-        Text(
-            text = "Protected video may appear black: the TV hides DRM playback from screen capture.",
-            style = MaterialTheme.typography.labelSmall,
-            color = scheme.onSurfaceVariant,
+    }
+}
+
+@Composable
+private fun ViewerSquareKey(
+    icon: ImageVector?,
+    contentDescription: String,
+    haptics: Boolean,
+    onClick: () -> Unit,
+) {
+    val tick = rememberHaptics(haptics)
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .size(58.dp)
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.09f))
+            .border(
+                1.5.dp,
+                if (focused) Color(0xFFB9D7FF) else Color.Transparent,
+                shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(role = Role.Button) {
+                tick()
+                onClick()
+            }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(24.dp),
+            )
+        } else {
+            Text(
+                text = "OK",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ViewerRoundKey(
+    icon: ImageVector,
+    contentDescription: String,
+    haptics: Boolean,
+    onClick: () -> Unit,
+) {
+    val tick = rememberHaptics(haptics)
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.09f))
+            .border(
+                1.5.dp,
+                if (focused) Color(0xFFB9D7FF) else Color.Transparent,
+                CircleShape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(role = Role.Button) {
+                tick()
+                onClick()
+            }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(22.dp),
         )
     }
 }

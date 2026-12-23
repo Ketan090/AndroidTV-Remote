@@ -41,6 +41,16 @@ private fun icon(name: String, filled: Boolean, paths: Array<out String>): Image
 
 object Lucide {
     val ArrowLeft = strokeIcon("arrow-left", "M19 12H5", "m12 19-7-7 7-7")
+    val ArrowRight = strokeIcon("arrow-right", "M5 12h14", "m12 5 7 7-7 7")
+    val ArrowUp = strokeIcon("arrow-up", "m5 12 7-7 7 7", "M12 19V5")
+    val ArrowDown = strokeIcon("arrow-down", "M12 5v14", "m19 12-7 7-7-7")
+    val Maximize = strokeIcon(
+        "maximize",
+        "M8 3H5a2 2 0 0 0-2 2v3",
+        "M21 8V5a2 2 0 0 0-2-2h-3",
+        "M3 16v3a2 2 0 0 0 2 2h3",
+        "M16 21h3a2 2 0 0 0 2-2v-3",
+    )
     val ChevronRight = strokeIcon("chevron-right", "m9 18 6-6-6-6")
     val ChevronDown = strokeIcon("chevron-down", "m6 9 6 6 6-6")
     val ChevronUp = strokeIcon("chevron-up", "m18 15-6-6-6 6")
