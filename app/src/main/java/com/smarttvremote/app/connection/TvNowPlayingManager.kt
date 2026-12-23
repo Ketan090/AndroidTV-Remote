@@ -123,10 +123,12 @@ class TvNowPlayingManager(
                             _state.value = TvNowPlayingState.Connecting(waitingForApproval = true)
                         },
                     ) { client ->
-                        client.shell(MEDIA_SESSION_DUMP, timeoutMs = POLL_TIMEOUT_MS)
+                        client.shell(MEDIA_SESSION_POLL_CMD, timeoutMs = POLL_TIMEOUT_MS)
                     }
                     if (!isActive) break
-                    val parsed = TvNowPlayingParser.parse(dump)
+                    val parsed = TvNowPlayingParser.parse(dump)?.let { info ->
+                        applyTvClock(info, parseTvUptimeMs(dump))
+                    }
                     val key = parsed?.let { it.packageName + "\u0000" + (it.title ?: "") }
                     val sessionChanged = key != sessionKey
                     if (sessionChanged) {
@@ -156,12 +158,14 @@ class TvNowPlayingManager(
 
                     val hasNoDuration = tracked.durationMs == null
                     val canScrapeUi = tracked.packageName in UI_SCRAPE_PACKAGES
+                    val pauseForScrape = tracked.status == PlaybackStatus.PLAYING
                     if (hasNoDuration && canScrapeUi && sessionChanged) {
                         // The player shows a duration that its media session
                         // hides (SmartTube). Reveal the TV controls and read the
                         // real time labels / seek-bar bounds.
                         revealAttempts++
-                        scrapeUi(activeDevice, reveal = true)?.let { applyUi(it) }
+                        scrapeUi(activeDevice, reveal = true, pauseFirst = pauseForScrape)
+                            ?.let { applyUi(it) }
                     } else if (hasNoDuration && canScrapeUi && !sessionChanged &&
                         tick > 0 && tick % UI_REVEAL_RETRY_TICKS == 0 &&
                         revealAttempts < MAX_REVEAL_ATTEMPTS
@@ -170,10 +174,12 @@ class TvNowPlayingManager(
                         // buffering or showing an ad; retry a few times so the
                         // seek bar picks up the real duration and position.
                         revealAttempts++
-                        scrapeUi(activeDevice, reveal = true)?.let { applyUi(it) }
+                        scrapeUi(activeDevice, reveal = true, pauseFirst = pauseForScrape)
+                            ?.let { applyUi(it) }
                     } else if (!sessionChanged && tick > 0 && tick % UI_SCRAPE_EVERY_TICKS == 0) {
                         // Cheap passive refresh while controls happen to be up.
-                        scrapeUi(activeDevice, reveal = false)?.let { applyUi(it) }
+                        scrapeUi(activeDevice, reveal = false, pauseFirst = false)
+                            ?.let { applyUi(it) }
                     }
                     tick++
                     delay(POLL_INTERVAL_MS)
@@ -210,17 +216,20 @@ class TvNowPlayingManager(
                 timeoutMs = AdbClient.AUTH_TIMEOUT_MS,
                 onAuthPrompt = {},
             ) { client ->
-                var found = dumpPlayerUi(client)
-                if (found?.hasSeekBar != true) {
-                    client.shell(REVEAL_CONTROLS_CMD, timeoutMs = UI_TIMEOUT_MS)
-                    found = dumpPlayerUi(client)
+                val current = dumpPlayerUi(client)
+                if (current?.hasSeekBar == true) {
+                    client.shell(
+                        "input tap ${current.seekX(target)} ${current.seekY}",
+                        timeoutMs = TAP_TIMEOUT_MS,
+                    )
+                    current
+                } else {
+                    val pauseFirst =
+                        (state.value as? TvNowPlayingState.Watching)?.info?.status ==
+                            PlaybackStatus.PLAYING
+                    val result = revealAndDumpPlayerUi(client, pauseFirst, tapFraction = target)
+                    if (result.tapped) result.ui else null
                 }
-                if (found?.hasSeekBar != true) return@withClient null
-                client.shell(
-                    "input tap ${found.seekX(target)} ${found.seekY}",
-                    timeoutMs = TAP_TIMEOUT_MS,
-                )
-                found
             }
         } catch (e: CancellationException) {
             throw e
@@ -242,6 +251,30 @@ class TvNowPlayingManager(
         return true
     }
 
+    /**
+     * Android's PlaybackState contract: `position` is the position at the
+     * TV's `updated` elapsed-realtime timestamp and advances with `speed`.
+     * SmartTube only rewrites the state on events, so the raw position can be
+     * minutes stale while the video plays. Reading the TV's own uptime lets us
+     * advance the reported position to now (still the TV's real clock, not a
+     * guessed duration). Paused/buffering states stay fixed.
+     */
+    private fun applyTvClock(info: TvNowPlaying, tvNowMs: Long?): TvNowPlaying {
+        if (info.status != PlaybackStatus.PLAYING || info.speed <= 0f || info.positionMs < 0) return info
+        val updated = info.updatedElapsedMs
+        if (tvNowMs == null || updated <= 0L || tvNowMs < updated) return info
+        val elapsed = tvNowMs - updated
+        val position = (info.positionMs + (elapsed * info.speed).toLong()).coerceAtLeast(0L)
+        return info.copy(positionMs = position, positionAdvancing = true)
+    }
+
+    private fun parseTvUptimeMs(dump: String): Long? {
+        val first = dump.lineSequence().firstOrNull()?.trim().orEmpty()
+        val seconds = first.substringBefore(' ').substringBefore('\t').toDoubleOrNull() ?: return null
+        if (seconds <= 0.0) return null
+        return (seconds * 1000.0).toLong()
+    }
+
     private fun applyUi(ui: TvPlayerUi) {
         val total = ui.totalMs ?: return
         val current = (state.value as? TvNowPlayingState.Watching)?.info ?: return
@@ -254,19 +287,80 @@ class TvNowPlayingManager(
         }
     }
 
-    private suspend fun scrapeUi(device: PairedDevice, reveal: Boolean): TvPlayerUi? = try {
+    private suspend fun scrapeUi(
+        device: PairedDevice,
+        reveal: Boolean,
+        pauseFirst: Boolean,
+    ): TvPlayerUi? = try {
         session.withClient(
             device = device,
             timeoutMs = AdbClient.AUTH_TIMEOUT_MS,
             onAuthPrompt = {},
         ) { client ->
-            if (reveal) client.shell(REVEAL_CONTROLS_CMD, timeoutMs = UI_TIMEOUT_MS)
-            dumpPlayerUi(client)
+            if (reveal) {
+                revealAndDumpPlayerUi(client, pauseFirst).ui
+            } else {
+                dumpPlayerUi(client)
+            }
         }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         null
+    }
+
+    private data class RevealResult(val ui: TvPlayerUi?, val tapped: Boolean)
+
+    /**
+     * Shows the TV player's controls, dumps their real bounds/times, then
+     * restores the playback state. SmartTube only keeps its controls on screen
+     * reliably while paused, so a playing video is paused for the dump and
+     * resumed afterwards. D-pad right (the player's own +10 s seek key) both
+     * shows the controls and shifts playback; when the controls were not
+     * tapped, d-pad left undoes that shift before resuming.
+     */
+    private fun revealAndDumpPlayerUi(
+        client: AdbClient,
+        pauseFirst: Boolean,
+        tapFraction: Float? = null,
+    ): RevealResult {
+        if (pauseFirst) {
+            client.shell(
+                "input keyevent KEYCODE_MEDIA_PLAY_PAUSE; sleep 0.45; " +
+                    "input keyevent KEYCODE_DPAD_RIGHT; sleep 0.3",
+                timeoutMs = TAP_TIMEOUT_MS,
+            )
+        } else {
+            client.shell(
+                "input keyevent KEYCODE_DPAD_RIGHT; sleep 0.3",
+                timeoutMs = TAP_TIMEOUT_MS,
+            )
+        }
+        var found: TvPlayerUi? = null
+        for (attempt in 0 until UI_DUMP_ATTEMPTS) {
+            val ui = dumpPlayerUi(client)
+            if (ui != null && (ui.hasSeekBar || ui.totalMs != null)) {
+                found = ui
+                if (ui.hasSeekBar) break
+            }
+            if (attempt < UI_DUMP_ATTEMPTS - 1) {
+                client.shell("sleep 0.25", timeoutMs = TAP_TIMEOUT_MS)
+            }
+        }
+        val shown = found
+        val tapped = tapFraction != null && shown?.hasSeekBar == true
+        if (tapped) {
+            client.shell(
+                "input tap ${shown!!.seekX(tapFraction!!)} ${shown.seekY}",
+                timeoutMs = TAP_TIMEOUT_MS,
+            )
+        } else {
+            client.shell("input keyevent KEYCODE_DPAD_LEFT", timeoutMs = TAP_TIMEOUT_MS)
+        }
+        if (pauseFirst) {
+            client.shell("input keyevent KEYCODE_MEDIA_PLAY_PAUSE", timeoutMs = TAP_TIMEOUT_MS)
+        }
+        return RevealResult(found, tapped)
     }
 
     private fun dumpPlayerUi(client: AdbClient): TvPlayerUi? {
@@ -308,18 +402,14 @@ class TvNowPlayingManager(
     }
 
     private companion object {
-        const val MEDIA_SESSION_DUMP = "dumpsys media_session"
+        const val MEDIA_SESSION_POLL_CMD = "cat /proc/uptime; dumpsys media_session"
         const val UI_DUMP_CMD =
             "uiautomator dump /data/local/tmp/stvr_ui.xml >/dev/null 2>&1; cat /data/local/tmp/stvr_ui.xml; rm -f /data/local/tmp/stvr_ui.xml"
-        // Right then left: shows the TV player's controls while returning the
-        // playback position to where it was (the first key seeks +1 step, the
-        // second -1 step). Used only when the controls are hidden.
-        const val REVEAL_CONTROLS_CMD =
-            "input keyevent KEYCODE_DPAD_RIGHT; sleep 0.35; input keyevent KEYCODE_DPAD_LEFT; sleep 0.25"
         const val POLL_INTERVAL_MS = 1_500L
         const val POLL_TIMEOUT_MS = 8_000L
         const val UI_TIMEOUT_MS = 8_000L
         const val TAP_TIMEOUT_MS = 4_000L
+        const val UI_DUMP_ATTEMPTS = 3
         const val UI_SCRAPE_EVERY_TICKS = 5
         const val UI_REVEAL_RETRY_TICKS = 4
         const val MAX_REVEAL_ATTEMPTS = 4

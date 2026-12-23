@@ -764,6 +764,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Previous/previous-video. SmartTube's player (VideoStateController)
+     * restarts the current video when Previous is pressed past 10 s and only
+     * moves to the previous video on a second press near the start. For
+     * SmartTube past that threshold the app watches for the TV's next state:
+     * if the same video restarted near 0 it sends the confirming second tap;
+     * if the title already changed to the previous video it stops. At earlier
+     * positions and in other players a single MEDIA_PREVIOUS is enough.
+     */
+    fun musicPrevious() {
+        val info = (nowPlaying.value as? TvNowPlayingState.Watching)?.info
+        container.connection.keyTap(RemoteKeys.MEDIA_PREVIOUS)
+        if (info == null || !isSmartTubePackage(info.packageName)) return
+        if (info.positionMs <= SMARTTUBE_RESTART_THRESHOLD_MS) return
+        viewModelScope.launch {
+            val deadline = System.currentTimeMillis() + SMARTTUBE_PREVIOUS_CONFIRM_WINDOW_MS
+            while (System.currentTimeMillis() < deadline) {
+                delay(SMARTTUBE_PREVIOUS_POLL_MS)
+                val current = (nowPlaying.value as? TvNowPlayingState.Watching)?.info
+                    ?: continue
+                if (current.packageName != info.packageName || current.title != info.title) {
+                    return@launch
+                }
+                if (current.positionMs <= SMARTTUBE_RESTART_THRESHOLD_MS) {
+                    container.connection.keyTap(RemoteKeys.MEDIA_PREVIOUS)
+                    return@launch
+                }
+            }
+        }
+    }
+
+    private fun isSmartTubePackage(pkg: String): Boolean =
+        pkg.contains("smarttube", ignoreCase = true) || pkg == "com.teamsmart.videomanager.tv"
+
     private fun startNowPlayingInternal() {
         if (!nowPlayingWanted || !foreground) return
         val device = activeDevice.value ?: devices.value.firstOrNull()
@@ -820,5 +854,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private companion object {
         const val HEX_CHARS = "0123456789ABCDEF"
+        // Matches SmartTube's VideoStateController: at position > 10 s the
+        // first MEDIA_PREVIOUS restarts the current video instead of going back.
+        const val SMARTTUBE_RESTART_THRESHOLD_MS = 10_000L
+        const val SMARTTUBE_PREVIOUS_CONFIRM_WINDOW_MS = 5_000L
+        const val SMARTTUBE_PREVIOUS_POLL_MS = 250L
     }
 }

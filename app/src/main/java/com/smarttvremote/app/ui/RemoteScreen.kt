@@ -1537,7 +1537,7 @@ private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
             haptics = haptics,
             onEnable = viewModel::connectNowPlaying,
             onRetry = viewModel::retryNowPlaying,
-            onPrevious = { viewModel.keyTap(RemoteKeys.MEDIA_PREVIOUS) },
+            onPrevious = viewModel::musicPrevious,
             onPlayPause = { viewModel.keyTap(RemoteKeys.MEDIA_PLAY_PAUSE) },
             onNext = { viewModel.keyTap(RemoteKeys.MEDIA_NEXT) },
             onSeekFraction = viewModel::seekToFraction,
@@ -1551,7 +1551,9 @@ private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
             PillKey(
                 icon = Lucide.Rewind,
                 label = "Rewind",
-                code = RemoteKeys.MEDIA_REWIND,
+                // SmartTube ignores KEYCODE_MEDIA_REWIND; D-pad left is its
+                // real -10 s seek key and works in every TV player.
+                code = RemoteKeys.DPAD_LEFT,
                 viewModel = viewModel,
                 haptics = haptics,
                 modifier = Modifier.weight(1f),
@@ -1569,7 +1571,9 @@ private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
             PillKey(
                 icon = Lucide.FastForward,
                 label = "Forward",
-                code = RemoteKeys.MEDIA_FAST_FORWARD,
+                // D-pad right is the real +10 s seek key (MEDIA_FAST_FORWARD
+                // is ignored by SmartTube).
+                code = RemoteKeys.DPAD_RIGHT,
                 viewModel = viewModel,
                 haptics = haptics,
                 modifier = Modifier.weight(1f),
@@ -1945,9 +1949,18 @@ private fun PlayerSeekBar(
         val target = pendingTargetMs ?: return@LaunchedEffect
         if (abs(info.positionMs - target) <= SEEK_CONFIRM_TOLERANCE_MS) pendingTargetMs = null
     }
+    // A seek on the TV buffers before it lands. Keep showing the optimistic
+    // target while the TV reports BUFFERING and only fall back to the stale
+    // TV position after a timeout once playback is running again.
     LaunchedEffect(pendingTargetMs) {
         val target = pendingTargetMs ?: return@LaunchedEffect
-        delay(5_000)
+        delay(20_000)
+        if (pendingTargetMs == target) pendingTargetMs = null
+    }
+    LaunchedEffect(pendingTargetMs, info.status) {
+        val target = pendingTargetMs ?: return@LaunchedEffect
+        if (info.status == PlaybackStatus.BUFFERING) return@LaunchedEffect
+        delay(8_000)
         if (pendingTargetMs == target) pendingTargetMs = null
     }
     LaunchedEffect(dragging, stepsFeedback) {
