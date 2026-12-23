@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -91,6 +92,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -128,7 +131,9 @@ import com.smarttvremote.app.connection.ConnectionState
 import com.smarttvremote.app.connection.QualityGrade
 import com.smarttvremote.app.connection.QualityScore
 import com.smarttvremote.app.connection.TvAppsState
+import com.smarttvremote.app.connection.MessageTone
 import com.smarttvremote.app.connection.TvNowPlayingState
+import com.smarttvremote.app.connection.TvScreenState
 import com.smarttvremote.app.connection.TvSettingsTarget
 import com.smarttvremote.app.connection.TvState
 import com.smarttvremote.app.connection.VoiceState
@@ -1504,10 +1509,15 @@ private fun WideHoldKey(
 @Composable
 private fun MediaTab(viewModel: AppViewModel, haptics: Boolean) {
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
+    val tvScreen by viewModel.tvScreen.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
         viewModel.startNowPlayingWatch()
-        onDispose { viewModel.stopNowPlayingWatch() }
+        onDispose {
+            viewModel.stopNowPlayingWatch()
+            viewModel.stopTvScreen()
+        }
     }
     val dispatchSeek: (Int) -> Unit = remember(viewModel, scope) {
         { steps ->
@@ -1546,6 +1556,48 @@ private fun MediaTab(viewModel: AppViewModel, haptics: Boolean) {
             onMute = { viewModel.keyTap(RemoteKeys.VOLUME_MUTE) },
             onStop = { viewModel.keyTap(RemoteKeys.MEDIA_STOP) },
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ScreenActionTile(
+                icon = Lucide.Tv,
+                label = "TV screen",
+                active = tvScreen !is TvScreenState.Off,
+                haptics = haptics,
+                onClick = viewModel::toggleTvScreen,
+                modifier = Modifier.weight(1f),
+            )
+            ScreenActionTile(
+                icon = Lucide.Cast,
+                label = "Cast phone",
+                active = false,
+                haptics = haptics,
+                onClick = {
+                    val opened = runCatching {
+                        context.startActivity(
+                            Intent("android.settings.CAST_SETTINGS")
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }.isSuccess
+                    if (!opened) {
+                        viewModel.show(
+                            "This phone has no screen-cast settings.",
+                            MessageTone.ERROR,
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (tvScreen !is TvScreenState.Off) {
+            TvScreenPreview(
+                state = tvScreen,
+                haptics = haptics,
+                onClose = viewModel::stopTvScreen,
+                onRetry = viewModel::retryTvScreen,
+            )
+        }
     }
 }
 
@@ -1973,6 +2025,161 @@ private fun OverlayUtilityPill(
             color = Color.White,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun ScreenActionTile(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    haptics: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tick = rememberHaptics(haptics)
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = modifier
+            .height(52.dp)
+            .clip(shape)
+            .background(
+                if (active) scheme.primary.copy(alpha = 0.18f) else scheme.surface,
+            )
+            .border(
+                1.dp,
+                if (focused) scheme.primary else scheme.outlineVariant.copy(alpha = 0.8f),
+                shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(role = Role.Button) {
+                tick()
+                onClick()
+            }
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) scheme.primary else scheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = if (active) scheme.primary else scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TvScreenPreview(
+    state: TvScreenState,
+    haptics: Boolean,
+    onClose: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
+    val previewShape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(scheme.surface)
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.8f), shape)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (state is TvScreenState.Live) Color(0xFF4ADE80)
+                        else Color.White.copy(alpha = 0.4f),
+                    ),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "TV screen",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onClose,
+                shape = CircleShape,
+                contentPadding = PaddingValues(8.dp),
+            ) {
+                Icon(
+                    imageVector = Lucide.Close,
+                    contentDescription = "Close TV screen",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        when (state) {
+            is TvScreenState.Live -> Image(
+                bitmap = state.frame.asImageBitmap(),
+                contentDescription = "Live TV screen",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(previewShape)
+                    .background(Color.Black),
+            )
+            TvScreenState.Starting -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(previewShape)
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Connecting to the TV…",
+                    color = Color.White.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            is TvScreenState.Failed -> Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(previewShape)
+                    .background(Color.Black)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = state.message,
+                    color = Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onRetry) {
+                    Text("Retry", fontWeight = FontWeight.SemiBold)
+                }
+            }
+            TvScreenState.Off -> Unit
+        }
+        Text(
+            text = "Protected video may appear black: the TV hides DRM playback from screen capture.",
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant,
         )
     }
 }

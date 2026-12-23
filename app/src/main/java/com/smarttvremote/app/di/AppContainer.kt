@@ -7,6 +7,7 @@ import com.smarttvremote.app.connection.ConnectionManager
 import com.smarttvremote.app.connection.TvAppsManager
 import com.smarttvremote.app.connection.TvBrightnessManager
 import com.smarttvremote.app.connection.TvNowPlayingManager
+import com.smarttvremote.app.connection.TvScreenViewer
 import com.smarttvremote.app.data.DeviceRepository
 import com.smarttvremote.app.network.DiscoveryManager
 import com.smarttvremote.app.network.AdbConnectionManager
@@ -87,6 +88,12 @@ class AppContainer(context: Context) {
 
     /** Reads the TV's media session over ADB while the Media tab is open. */
     val nowPlaying = TvNowPlayingManager(
+        session = adbConnection,
+        scope = scope,
+    )
+
+    /** Streams the TV's screen to the phone while the Media preview is open. */
+    val tvScreen = TvScreenViewer(
         session = adbConnection,
         scope = scope,
     )

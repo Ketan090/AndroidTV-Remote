@@ -11,6 +11,7 @@ import com.smarttvremote.app.connection.MessageTone
 import com.smarttvremote.app.connection.QualityScore
 import com.smarttvremote.app.connection.TvAppsState
 import com.smarttvremote.app.connection.TvNowPlayingState
+import com.smarttvremote.app.connection.TvScreenState
 import com.smarttvremote.app.connection.TvSettingsTarget
 import com.smarttvremote.app.connection.UiMessage
 import com.smarttvremote.app.data.AppShortcuts
@@ -102,6 +103,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val installState: StateFlow<ApkInstallState> = container.tvApps.installState
     val uninstallingPackages: StateFlow<Set<String>> = container.tvApps.uninstallingPackages
     val nowPlaying: StateFlow<TvNowPlayingState> = container.nowPlaying.state
+    /** Live TV screen preview shown under the Media tab's player card. */
+    val tvScreen: StateFlow<TvScreenState> = container.tvScreen.state
     /** Real TV brightness percentage (0..100), or null until ADB reports it. */
     val brightnessPercent: StateFlow<Int?> = container.brightness.percent
     /** Fallback TV volume percentage read over ADB when the TV pushes none. */
@@ -215,6 +218,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         container.tvApps.cancelInstall()
         container.tvApps.cancelUninstalls()
         container.nowPlaying.stop()
+        container.tvScreen.stop()
         container.brightness.stop()
         container.adbConnection.close()
         container.connection.onBackground()
@@ -738,6 +742,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun retryNowPlaying() = connectNowPlaying()
 
+    /** Opens or closes the live TV screen preview under the Media player card. */
+    fun toggleTvScreen() {
+        if (container.tvScreen.state.value is TvScreenState.Off) {
+            val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+            container.tvScreen.start(device)
+        } else {
+            container.tvScreen.stop()
+        }
+    }
+
+    fun stopTvScreen() = container.tvScreen.stop()
+
+    fun retryTvScreen() {
+        container.tvScreen.stop()
+        toggleTvScreen()
+    }
+
     /**
      * Jumps to [fraction] of the current item. Tries the TV's own seek bar
      * first (exact, like tapping the TV's progress bar); if the player doesn't
@@ -857,6 +878,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         container.tvApps.cancelInstall()
         container.tvApps.cancelUninstalls()
         container.nowPlaying.stop()
+        container.tvScreen.stop()
         container.brightness.stop()
         container.adbConnection.close()
         container.connection.onBackground()
