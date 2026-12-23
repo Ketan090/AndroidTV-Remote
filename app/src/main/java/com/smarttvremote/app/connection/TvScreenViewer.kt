@@ -10,7 +10,6 @@ import com.smarttvremote.app.network.AdbFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,7 +65,6 @@ class TvScreenViewer(
                         )
                         else -> TvScreenState.Failed("Couldn't read the TV screen.")
                     }
-                    delay(FRAME_INTERVAL_MS)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -111,7 +109,6 @@ class TvScreenViewer(
     private companion object {
         const val CAPTURE_CMD = "screencap -p"
         const val CAPTURE_TIMEOUT_MS = 8_000L
-        const val FRAME_INTERVAL_MS = 1_200L
         const val TARGET_WIDTH = 960
     }
 }

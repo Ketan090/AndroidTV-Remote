@@ -2,6 +2,7 @@ package com.smarttvremote.app.ui
 
 import android.Manifest
 import android.content.Context
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -12,6 +13,12 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -113,6 +120,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
@@ -201,6 +209,8 @@ fun RemoteScreen(viewModel: AppViewModel) {
     val tvApps by viewModel.tvApps.collectAsStateWithLifecycle()
     var mode by rememberSaveable { mutableStateOf(RemoteMode.REMOTE) }
     var editingShortcut by rememberSaveable { mutableIntStateOf(-1) }
+    val tvScreen by viewModel.tvScreen.collectAsStateWithLifecycle()
+    var tvViewerOpen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var micGranted by remember {
@@ -249,6 +259,7 @@ fun RemoteScreen(viewModel: AppViewModel) {
     val micBlocked = !micGranted && settings.micPromptDismissed
 
     RemoteBackground {
+        Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -331,6 +342,7 @@ fun RemoteScreen(viewModel: AppViewModel) {
                             RemoteMode.MEDIA -> MediaTab(
                                 viewModel = viewModel,
                                 haptics = settings.hapticsEnabled,
+                                onOpenTvViewer = { tvViewerOpen = true },
                             )
                         }
                     }
@@ -394,6 +406,25 @@ fun RemoteScreen(viewModel: AppViewModel) {
                     onSecondary = { viewModel.goHome() },
                 )
             }
+        }
+        if (tvViewerOpen) {
+            TvScreenViewerOverlay(
+                state = tvScreen,
+                haptics = settings.hapticsEnabled,
+                onClose = {
+                    tvViewerOpen = false
+                    viewModel.stopTvScreen()
+                    viewModel.startNowPlayingWatch()
+                },
+                onRetry = viewModel::retryTvScreen,
+                onKey = viewModel::keyTap,
+                onOpenSettings = {
+                    tvViewerOpen = false
+                    viewModel.stopTvScreen()
+                    viewModel.openSettings()
+                },
+            )
+        }
         }
     }
 
@@ -1510,12 +1541,15 @@ private fun WideHoldKey(
 }
 
 @Composable
-private fun MediaTab(viewModel: AppViewModel, haptics: Boolean) {
+private fun MediaTab(
+    viewModel: AppViewModel,
+    haptics: Boolean,
+    onOpenTvViewer: () -> Unit,
+) {
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
     val tvScreen by viewModel.tvScreen.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var screenOpen by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         viewModel.startNowPlayingWatch()
         onDispose {
@@ -1567,11 +1601,14 @@ private fun MediaTab(viewModel: AppViewModel, haptics: Boolean) {
             ScreenActionTile(
                 icon = Lucide.Tv,
                 label = "TV screen",
-                active = screenOpen,
+                active = tvScreen !is TvScreenState.Off,
                 haptics = haptics,
                 onClick = {
-                    screenOpen = true
                     if (tvScreen is TvScreenState.Off) viewModel.toggleTvScreen()
+                    // Free the debugging bridge for the capture loop while the
+                    // full-screen viewer is open: lowest possible frame latency.
+                    viewModel.stopNowPlayingWatch()
+                    onOpenTvViewer()
                 },
                 modifier = Modifier.weight(1f),
             )
@@ -1595,23 +1632,6 @@ private fun MediaTab(viewModel: AppViewModel, haptics: Boolean) {
                     }
                 },
                 modifier = Modifier.weight(1f),
-            )
-        }
-        if (screenOpen) {
-            TvScreenDialog(
-                state = tvScreen,
-                haptics = haptics,
-                onClose = {
-                    screenOpen = false
-                    viewModel.stopTvScreen()
-                },
-                onRetry = viewModel::retryTvScreen,
-                onKey = viewModel::keyTap,
-                onOpenSettings = {
-                    screenOpen = false
-                    viewModel.stopTvScreen()
-                    viewModel.openSettings()
-                },
             )
         }
     }
@@ -2102,8 +2122,14 @@ private fun ScreenActionTile(
  * the TV frame in the middle and Settings/Home/Back/Close at the bottom.
  * Everything sends real keys except the local display toggles.
  */
+/**
+ * Immersive full-screen live view of the TV. The picture fills the screen and
+ * accepts touch gestures (tap = OK, swipe = a D-pad direction); the control
+ * overlays (D-pad, display tools, Settings/Home/Back/Close) fade in and out
+ * from the hide handle so the picture can stay unobstructed.
+ */
 @Composable
-private fun TvScreenDialog(
+private fun TvScreenViewerOverlay(
     state: TvScreenState,
     haptics: Boolean,
     onClose: () -> Unit,
@@ -2111,121 +2137,239 @@ private fun TvScreenDialog(
     onKey: (Int) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
         var fit by remember { mutableStateOf(true) }
         var rotation by remember { mutableIntStateOf(0) }
-        Column(
+        var controlsVisible by remember { mutableStateOf(true) }
+        val view = LocalView.current
+        val window = (LocalContext.current as? Activity)?.window
+        // True full screen: hide the status and navigation bars while open.
+        DisposableEffect(window) {
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+            controller?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+        }
+        val tick = rememberHaptics(haptics)
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0A0B0D))
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ViewerSquareKey(Lucide.ArrowUp, "Up", haptics) { onKey(RemoteKeys.DPAD_UP) }
-                ViewerSquareKey(Lucide.ArrowLeft, "Left", haptics) { onKey(RemoteKeys.DPAD_LEFT) }
-                ViewerSquareKey(null, "OK", haptics) { onKey(RemoteKeys.DPAD_CENTER) }
-                ViewerSquareKey(Lucide.ArrowRight, "Right", haptics) { onKey(RemoteKeys.DPAD_RIGHT) }
-                ViewerSquareKey(Lucide.ArrowDown, "Down", haptics) { onKey(RemoteKeys.DPAD_DOWN) }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                ViewerRoundKey(
-                    icon = Lucide.Maximize,
-                    contentDescription = if (fit) "Fill the screen" else "Fit the screen",
-                    haptics = haptics,
-                ) { fit = !fit }
-                ViewerRoundKey(
-                    icon = Lucide.RotateCw,
-                    contentDescription = "Rotate the screen",
-                    haptics = haptics,
-                ) { rotation = (rotation + 90) % 360 }
-                ViewerRoundKey(
-                    icon = Lucide.VolumeOff,
-                    contentDescription = "Mute the TV",
-                    haptics = haptics,
-                ) { onKey(RemoteKeys.VOLUME_MUTE) }
-                ViewerRoundKey(
-                    icon = Lucide.Play,
-                    contentDescription = "Play or pause",
-                    haptics = haptics,
-                ) { onKey(RemoteKeys.MEDIA_PLAY_PAUSE) }
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                when (state) {
-                    is TvScreenState.Live -> {
-                        val frame = state.frame
-                        val shown = remember(frame, rotation) {
-                            if (rotation == 0) {
-                                frame
-                            } else {
-                                Bitmap.createBitmap(
-                                    frame,
-                                    0,
-                                    0,
-                                    frame.width,
-                                    frame.height,
-                                    Matrix().apply { postRotate(rotation.toFloat()) },
-                                    true,
+                .background(Color.Black)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var total = Offset.Zero
+                        var consumed = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) consumed = true
+                            total = change.position - down.position
+                            if (!change.pressed) break
+                        }
+                        // Let the buttons handle their own taps.
+                        if (consumed) return@awaitEachGesture
+                        tick()
+                        val threshold = 60.dp.toPx()
+                        when {
+                            abs(total.x) < threshold && abs(total.y) < threshold ->
+                                onKey(RemoteKeys.DPAD_CENTER)
+                            abs(total.x) > abs(total.y) ->
+                                onKey(
+                                    if (total.x > 0) RemoteKeys.DPAD_RIGHT else RemoteKeys.DPAD_LEFT,
                                 )
-                            }
+                            else ->
+                                onKey(if (total.y > 0) RemoteKeys.DPAD_DOWN else RemoteKeys.DPAD_UP)
                         }
-                        Image(
-                            bitmap = shown.asImageBitmap(),
-                            contentDescription = "Live TV screen",
-                            contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
                     }
-                    TvScreenState.Starting -> Text(
-                        text = "Connecting to the TV…",
-                        color = Color.White.copy(alpha = 0.7f),
-                        style = MaterialTheme.typography.labelMedium,
+                },
+        ) {
+            when (state) {
+                is TvScreenState.Live -> {
+                    val frame = state.frame
+                    val shown = remember(frame, rotation) {
+                        if (rotation == 0) {
+                            frame
+                        } else {
+                            Bitmap.createBitmap(
+                                frame,
+                                0,
+                                0,
+                                frame.width,
+                                frame.height,
+                                Matrix().apply { postRotate(rotation.toFloat()) },
+                                true,
+                            )
+                        }
+                    }
+                    Image(
+                        bitmap = shown.asImageBitmap(),
+                        contentDescription = "Live TV screen",
+                        contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    is TvScreenState.Failed -> Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = state.message,
-                            color = Color.White.copy(alpha = 0.8f),
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                        )
-                        TextButton(onClick = onRetry) {
-                            Text("Retry", fontWeight = FontWeight.SemiBold)
+                }
+                TvScreenState.Starting -> Text(
+                    text = "Connecting to the TV…",
+                    color = Color.White.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                is TvScreenState.Failed -> Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = state.message,
+                        color = Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    TextButton(onClick = onRetry) {
+                        Text("Retry", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                TvScreenState.Off -> Unit
+            }
+
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0A0B0D).copy(alpha = 0.72f))
+                        .padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ViewerSquareKey(Lucide.ArrowUp, "Up", haptics) { onKey(RemoteKeys.DPAD_UP) }
+                        ViewerSquareKey(Lucide.ArrowLeft, "Left", haptics) {
+                            onKey(RemoteKeys.DPAD_LEFT)
+                        }
+                        ViewerSquareKey(null, "OK", haptics) { onKey(RemoteKeys.DPAD_CENTER) }
+                        ViewerSquareKey(Lucide.ArrowRight, "Right", haptics) {
+                            onKey(RemoteKeys.DPAD_RIGHT)
+                        }
+                        ViewerSquareKey(Lucide.ArrowDown, "Down", haptics) {
+                            onKey(RemoteKeys.DPAD_DOWN)
                         }
                     }
-                    TvScreenState.Off -> Unit
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        ViewerRoundKey(
+                            icon = Lucide.Maximize,
+                            contentDescription = if (fit) "Fill the screen" else "Fit the screen",
+                            haptics = haptics,
+                        ) { fit = !fit }
+                        ViewerRoundKey(
+                            icon = Lucide.RotateCw,
+                            contentDescription = "Rotate the screen",
+                            haptics = haptics,
+                        ) { rotation = (rotation + 90) % 360 }
+                        ViewerRoundKey(
+                            icon = Lucide.VolumeOff,
+                            contentDescription = "Mute the TV",
+                            haptics = haptics,
+                        ) { onKey(RemoteKeys.VOLUME_MUTE) }
+                        ViewerRoundKey(
+                            icon = Lucide.Play,
+                            contentDescription = "Play or pause",
+                            haptics = haptics,
+                        ) { onKey(RemoteKeys.MEDIA_PLAY_PAUSE) }
+                    }
                 }
             }
-            Text(
-                text = "Protected video may appear black: the TV hides DRM playback from screen capture.",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.5f),
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
+
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                ViewerRoundKey(Lucide.Settings, "Settings", haptics, onOpenSettings)
-                ViewerRoundKey(Lucide.Home, "Home", haptics) { onKey(RemoteKeys.HOME) }
-                ViewerRoundKey(Lucide.ArrowLeft, "Back", haptics) { onKey(RemoteKeys.BACK) }
-                ViewerRoundKey(Lucide.Close, "Close TV screen", haptics, onClose)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0A0B0D).copy(alpha = 0.72f))
+                        .padding(top = 8.dp, bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Protected video may appear black: the TV hides DRM playback.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.45f),
+                        textAlign = TextAlign.Center,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ViewerRoundKey(Lucide.Settings, "Settings", haptics, onOpenSettings)
+                        ViewerRoundKey(Lucide.Home, "Home", haptics) { onKey(RemoteKeys.HOME) }
+                        ViewerRoundKey(Lucide.ArrowLeft, "Back", haptics) {
+                            onKey(RemoteKeys.BACK)
+                        }
+                        ViewerRoundKey(Lucide.Close, "Close TV screen", haptics, onClose)
+                    }
+                    ViewerHideHandle(
+                        icon = Lucide.ChevronDown,
+                        contentDescription = "Hide controls",
+                        haptics = haptics,
+                    ) { controlsVisible = false }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = !controlsVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 20.dp),
+            ) {
+                ViewerHideHandle(
+                    icon = Lucide.ChevronUp,
+                    contentDescription = "Show controls",
+                    haptics = haptics,
+                ) { controlsVisible = true }
             }
         }
+}
+
+@Composable
+private fun ViewerHideHandle(
+    icon: ImageVector,
+    contentDescription: String,
+    haptics: Boolean,
+    onClick: () -> Unit,
+) {
+    val tick = rememberHaptics(haptics)
+    Box(
+        modifier = Modifier
+            .size(width = 52.dp, height = 26.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable(role = Role.Button) {
+                tick()
+                onClick()
+            }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 
@@ -2237,20 +2381,31 @@ private fun ViewerSquareKey(
     onClick: () -> Unit,
 ) {
     val tick = rememberHaptics(haptics)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.9f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
+        label = "viewerSquareScale",
+    )
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = Modifier
             .size(58.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.09f))
-            .border(
-                1.5.dp,
-                if (focused) Color(0xFFB9D7FF) else Color.Transparent,
-                shape,
-            )
+            .background(Color.White.copy(alpha = if (focused) 0.16f else 0.09f))
+            .border(1.5.dp, if (focused) Color(0xFFB9D7FF) else Color.Transparent, shape)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(role = Role.Button) {
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+            ) {
                 tick()
                 onClick()
             }
@@ -2258,19 +2413,9 @@ private fun ViewerSquareKey(
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(24.dp),
-            )
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
         } else {
-            Text(
-                text = "OK",
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Text("OK", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -2283,33 +2428,40 @@ private fun ViewerRoundKey(
     onClick: () -> Unit,
 ) {
     val tick = rememberHaptics(haptics)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
+        label = "viewerRoundScale",
+    )
     Box(
         modifier = Modifier
             .size(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.09f))
-            .border(
-                1.5.dp,
-                if (focused) Color(0xFFB9D7FF) else Color.Transparent,
-                CircleShape,
-            )
+            .background(Color.White.copy(alpha = if (focused) 0.16f else 0.09f))
+            .border(1.5.dp, if (focused) Color(0xFFB9D7FF) else Color.Transparent, CircleShape)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(role = Role.Button) {
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+            ) {
                 tick()
                 onClick()
             }
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(22.dp),
-        )
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
     }
 }
+
 
 private const val SEEK_CONFIRM_TOLERANCE_MS = 3_000L
 
