@@ -85,7 +85,7 @@ class AppContainer(context: Context) {
         scope = scope,
     )
 
-    /** Reads the TV's media session over ADB while the Music tab is open. */
+    /** Reads the TV's media session over ADB while the Media tab is open. */
     val nowPlaying = TvNowPlayingManager(
         session = adbConnection,
         scope = scope,

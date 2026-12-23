@@ -717,7 +717,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ------------------------------------------------------------------
-    // Now playing (read over the TV debugging bridge while Music is open)
+    // Now playing (read over the TV debugging bridge while Media is open)
     // ------------------------------------------------------------------
 
     fun startNowPlayingWatch() {

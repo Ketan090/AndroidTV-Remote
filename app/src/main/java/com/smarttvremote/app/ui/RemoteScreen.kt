@@ -169,7 +169,7 @@ import kotlin.math.sin
 private enum class RemoteMode(val label: String) {
     REMOTE("Remote"),
     TRACKPAD("Trackpad"),
-    MUSIC("Music"),
+    MEDIA("Media"),
 }
 
 private fun openAppSettings(context: Context) {
@@ -320,7 +320,7 @@ fun RemoteScreen(viewModel: AppViewModel) {
                                 haptics = settings.hapticsEnabled,
                             )
 
-                            RemoteMode.MUSIC -> MusicTab(
+                            RemoteMode.MEDIA -> MediaTab(
                                 viewModel = viewModel,
                                 haptics = settings.hapticsEnabled,
                             )
@@ -1502,7 +1502,7 @@ private fun WideHoldKey(
 }
 
 @Composable
-private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
+private fun MediaTab(viewModel: AppViewModel, haptics: Boolean) {
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
@@ -2279,12 +2279,12 @@ private fun overlayTitle(info: TvNowPlaying?, state: TvNowPlayingState): String 
     info != null -> info.title ?: TvAppLabels.labelFor(info.packageName)
     state is TvNowPlayingState.Watching -> "Nothing is playing"
     state is TvNowPlayingState.Connecting -> "Checking what's playing…"
-    else -> "Music & media"
+    else -> "Media"
 }
 
 private fun overlaySubtitle(info: TvNowPlaying?, state: TvNowPlayingState): String = when {
     info != null -> nowPlayingSubtitle(info)
-    state is TvNowPlayingState.NeedsPermission -> "Allow TV debugging in Music"
+    state is TvNowPlayingState.NeedsPermission -> "Allow TV debugging in Media"
     state is TvNowPlayingState.Connecting && state.waitingForApproval ->
         "Allow debugging on the TV"
     state is TvNowPlayingState.Unavailable -> state.message

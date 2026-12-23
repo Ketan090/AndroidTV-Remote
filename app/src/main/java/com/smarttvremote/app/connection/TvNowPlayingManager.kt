@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
-/** State of the optional now-playing strip in the Music tab. */
+/** State of the optional now-playing strip in the Media tab. */
 sealed interface TvNowPlayingState {
     data object Idle : TvNowPlayingState
     data object NeedsPermission : TvNowPlayingState
@@ -33,7 +33,7 @@ sealed interface TvNowPlayingState {
 
 /**
  * Polls the TV's media session through the shared debugging bridge while the
- * Music tab is open. The Remote Service protocol has no now-playing messages,
+ * Media tab is open. The Remote Service protocol has no now-playing messages,
  * so this is the only way to read the real title/state without installing
  * anything on the TV.
  *
