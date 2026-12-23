@@ -13,12 +13,14 @@ import com.smarttvremote.app.network.AdbFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 
 /** State of the optional now-playing strip in the Music tab. */
 sealed interface TvNowPlayingState {
@@ -54,6 +56,9 @@ class TvNowPlayingManager(
 
     private var job: Job? = null
 
+    /** Wakes the polling loop early after a user action so the UI reflects it at once. */
+    private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
+
     @Volatile
     private var currentDeviceId: String? = null
 
@@ -63,12 +68,25 @@ class TvNowPlayingManager(
     @Volatile
     private var lastInfo: TvNowPlaying? = null
 
-    /** Media session identity (package + title) the cached UI duration belongs to. */
+    /** Media session identity (package + title) of the current poll. */
     private var sessionKey: String? = null
 
-    /** Duration scraped from the TV player's own time label for [sessionKey]. */
+    /**
+     * Durations scraped from the TV player's own time label, keyed by media
+     * session (package + title). Kept across session changes so a transient
+     * title flicker or a pause/resume during the scrape never makes the phone
+     * forget a duration it already knows.
+     */
+    private val scrapedTotals = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Seek-bar bounds from the last successful TV UI dump. SmartTube's seek bar
+     * geometry is static across videos of the same app, and the TV hierarchy
+     * dump is expensive (seconds), so an exact jump reuses this cached layout --
+     * it only pauses, reveals and taps, saving a full UI dump on every seek.
+     */
     @Volatile
-    private var scrapedTotalMs: Long? = null
+    private var cachedSeekUi: TvPlayerUi? = null
 
     /** Starts watching when the TV's debugging bridge was already approved. */
     fun watch(device: PairedDevice, approved: Boolean) {
@@ -86,6 +104,19 @@ class TvNowPlayingManager(
     /** Connects (showing the TV's approval prompt if needed) and starts polling. */
     fun connect(device: PairedDevice) = connectAndPoll(device)
 
+    /**
+     * Polls again immediately instead of waiting for the next interval. Called
+     * after a seek or media key so the phone shows the TV's new state without
+     * the polling delay. Coalesces multiple requests into one.
+     */
+    fun refresh() {
+        if (job?.isActive == true) refreshRequests.trySend(Unit)
+    }
+
+    private suspend fun awaitNextPoll() {
+        withTimeoutOrNull(POLL_INTERVAL_MS) { refreshRequests.receive() }
+    }
+
     fun stop() {
         cancelJob()
         currentDeviceId = null
@@ -98,7 +129,8 @@ class TvNowPlayingManager(
         job = null
         lastInfo = null
         sessionKey = null
-        scrapedTotalMs = null
+        cachedSeekUi = null
+        refreshRequests.tryReceive()
     }
 
     private fun connectAndPoll(device: PairedDevice) {
@@ -133,7 +165,6 @@ class TvNowPlayingManager(
                     val sessionChanged = key != sessionKey
                     if (sessionChanged) {
                         sessionKey = key
-                        scrapedTotalMs = null
                         lastInfo = null
                         revealAttempts = 0
                     }
@@ -142,12 +173,12 @@ class TvNowPlayingManager(
                         lastInfo = null
                         _state.value = TvNowPlayingState.Watching(null)
                         tick++
-                        delay(POLL_INTERVAL_MS)
+                        awaitNextPoll()
                         continue
                     }
 
                     var merged = parsed
-                    val cachedDuration = scrapedTotalMs
+                    val cachedDuration = sessionKey?.let { scrapedTotals[it] }
                     val rawDuration = parsed.durationMs
                     if ((rawDuration == null || rawDuration <= 0L) && cachedDuration != null) {
                         merged = parsed.copy(durationMs = cachedDuration)
@@ -176,13 +207,14 @@ class TvNowPlayingManager(
                         revealAttempts++
                         scrapeUi(activeDevice, reveal = true, pauseFirst = pauseForScrape)
                             ?.let { applyUi(it) }
-                    } else if (!sessionChanged && tick > 0 && tick % UI_SCRAPE_EVERY_TICKS == 0) {
-                        // Cheap passive refresh while controls happen to be up.
-                        scrapeUi(activeDevice, reveal = false, pauseFirst = false)
-                            ?.let { applyUi(it) }
                     }
+                    // UI hierarchies are slow to dump on the TV, so only walk
+                    // them while the duration is still unknown (a playing
+                    // SmartTube is briefly paused for each reveal). Once the
+                    // duration is known polling is just the fast media-session
+                    // dump and never touches the TV UI or pauses playback.
                     tick++
-                    delay(POLL_INTERVAL_MS)
+                    awaitNextPoll()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -210,25 +242,38 @@ class TvNowPlayingManager(
     suspend fun seekToFraction(fraction: Float): Boolean {
         val device = currentDevice ?: return false
         val target = fraction.coerceIn(0f, 1f)
+        val currentInfo = (state.value as? TvNowPlayingState.Watching)?.info
+        val cached = cachedSeekUi
+        val cachedValid = cached != null && (currentInfo == null ||
+            cached.packageName.isEmpty() ||
+            cached.packageName == currentInfo.packageName)
         val ui = try {
             session.withClient(
                 device = device,
                 timeoutMs = AdbClient.AUTH_TIMEOUT_MS,
                 onAuthPrompt = {},
             ) { client ->
-                val current = dumpPlayerUi(client)
-                if (current?.hasSeekBar == true) {
-                    client.shell(
-                        "input tap ${current.seekX(target)} ${current.seekY}",
-                        timeoutMs = TAP_TIMEOUT_MS,
-                    )
-                    current
+                if (cachedValid) {
+                    // Cached, precise layout -- the full TV hierarchy dump
+                    // (seconds) is skipped entirely.
+                    tapSeekWithCachedUi(client, cached!!, target,
+                        currentInfo?.status == PlaybackStatus.PLAYING)
+                    cached
                 } else {
-                    val pauseFirst =
-                        (state.value as? TvNowPlayingState.Watching)?.info?.status ==
-                            PlaybackStatus.PLAYING
-                    val result = revealAndDumpPlayerUi(client, pauseFirst, tapFraction = target)
-                    if (result.tapped) result.ui else null
+                    val current = dumpPlayerUi(client)
+                    if (current?.hasSeekBar == true) {
+                        client.shell(
+                            "input tap ${current.seekX(target)} ${current.seekY}",
+                            timeoutMs = TAP_TIMEOUT_MS,
+                        )
+                        current
+                    } else {
+                        val pauseFirst =
+                            (state.value as? TvNowPlayingState.Watching)?.info?.status ==
+                                PlaybackStatus.PLAYING
+                        val result = revealAndDumpPlayerUi(client, pauseFirst, tapFraction = target)
+                        if (result.tapped) result.ui else null
+                    }
                 }
             }
         } catch (e: CancellationException) {
@@ -238,9 +283,9 @@ class TvNowPlayingManager(
         } ?: return false
 
         ui.totalMs?.let { total ->
-            scrapedTotalMs = total
             val current = (state.value as? TvNowPlayingState.Watching)?.info ?: return@let
             if (current.packageName == ui.packageName || ui.packageName.isEmpty()) {
+                cacheTotal(sessionKeyOf(current), total)
                 if (current.durationMs == null || current.durationMs <= 0) {
                     val merged = current.copy(durationMs = total)
                     lastInfo = merged
@@ -248,6 +293,7 @@ class TvNowPlayingManager(
                 }
             }
         }
+        refresh()
         return true
     }
 
@@ -275,11 +321,23 @@ class TvNowPlayingManager(
         return (seconds * 1000.0).toLong()
     }
 
+    private fun sessionKeyOf(info: TvNowPlaying): String =
+        info.packageName + "\u0000" + (info.title ?: "")
+
+    private fun cacheTotal(key: String, total: Long) {
+        if (total <= 0L) return
+        scrapedTotals[key] = total
+        while (scrapedTotals.size > MAX_CACHED_DURATIONS) {
+            val oldest = scrapedTotals.keys.firstOrNull() ?: break
+            scrapedTotals.remove(oldest)
+        }
+    }
+
     private fun applyUi(ui: TvPlayerUi) {
         val total = ui.totalMs ?: return
         val current = (state.value as? TvNowPlayingState.Watching)?.info ?: return
         if (ui.packageName.isNotEmpty() && ui.packageName != current.packageName) return
-        scrapedTotalMs = total
+        cacheTotal(sessionKeyOf(current), total)
         if (current.durationMs == null || current.durationMs <= 0) {
             val merged = current.copy(durationMs = total)
             lastInfo = merged
@@ -326,13 +384,13 @@ class TvNowPlayingManager(
     ): RevealResult {
         if (pauseFirst) {
             client.shell(
-                "input keyevent KEYCODE_MEDIA_PLAY_PAUSE; sleep 0.45; " +
-                    "input keyevent KEYCODE_DPAD_RIGHT; sleep 0.3",
+                "input keyevent KEYCODE_MEDIA_PLAY_PAUSE; sleep 0.35; " +
+                    "input keyevent KEYCODE_DPAD_RIGHT; sleep 0.25",
                 timeoutMs = TAP_TIMEOUT_MS,
             )
         } else {
             client.shell(
-                "input keyevent KEYCODE_DPAD_RIGHT; sleep 0.3",
+                "input keyevent KEYCODE_DPAD_RIGHT; sleep 0.25",
                 timeoutMs = TAP_TIMEOUT_MS,
             )
         }
@@ -365,7 +423,37 @@ class TvNowPlayingManager(
 
     private fun dumpPlayerUi(client: AdbClient): TvPlayerUi? {
         val xml = client.shell(UI_DUMP_CMD, timeoutMs = UI_TIMEOUT_MS)
-        return TvPlayerUiParser.parse(xml)
+        val ui = TvPlayerUiParser.parse(xml)
+        if (ui?.hasSeekBar == true) cachedSeekUi = ui
+        return ui
+    }
+
+    /**
+     * Exact seek with cached seek-bar bounds: pause, reveal controls, tap the
+     * target and resume. Costs ~1 s and never touches the hierarchy.
+     */
+    private fun tapSeekWithCachedUi(
+        client: AdbClient,
+        ui: TvPlayerUi,
+        target: Float,
+        pauseFirst: Boolean,
+    ) {
+        client.shell(
+            if (pauseFirst) {
+                "input keyevent KEYCODE_MEDIA_PLAY_PAUSE; sleep 0.35; " +
+                    "input keyevent KEYCODE_DPAD_RIGHT; sleep 0.25"
+            } else {
+                "input keyevent KEYCODE_DPAD_RIGHT; sleep 0.25"
+            },
+            timeoutMs = TAP_TIMEOUT_MS,
+        )
+        client.shell(
+            "input tap ${ui.seekX(target)} ${ui.seekY}",
+            timeoutMs = TAP_TIMEOUT_MS,
+        )
+        if (pauseFirst) {
+            client.shell("input keyevent KEYCODE_MEDIA_PLAY_PAUSE", timeoutMs = TAP_TIMEOUT_MS)
+        }
     }
 
     /**
@@ -405,14 +493,14 @@ class TvNowPlayingManager(
         const val MEDIA_SESSION_POLL_CMD = "cat /proc/uptime; dumpsys media_session"
         const val UI_DUMP_CMD =
             "uiautomator dump /data/local/tmp/stvr_ui.xml >/dev/null 2>&1; cat /data/local/tmp/stvr_ui.xml; rm -f /data/local/tmp/stvr_ui.xml"
-        const val POLL_INTERVAL_MS = 1_500L
+        const val POLL_INTERVAL_MS = 750L
         const val POLL_TIMEOUT_MS = 8_000L
         const val UI_TIMEOUT_MS = 8_000L
         const val TAP_TIMEOUT_MS = 4_000L
-        const val UI_DUMP_ATTEMPTS = 3
-        const val UI_SCRAPE_EVERY_TICKS = 5
+        const val UI_DUMP_ATTEMPTS = 2
         const val UI_REVEAL_RETRY_TICKS = 4
         const val MAX_REVEAL_ATTEMPTS = 4
+        const val MAX_CACHED_DURATIONS = 24
         val UI_SCRAPE_PACKAGES = setOf(
             "org.smarttube.stable",
             "org.smarttube.beta",

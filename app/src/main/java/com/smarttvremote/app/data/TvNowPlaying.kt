@@ -190,7 +190,20 @@ object TvNowPlayingParser {
     private fun parseDescription(raw: String?): Triple<String?, String?, String?> {
         val text = raw?.trim().orEmpty()
         if (text.isEmpty() || text == "null") return Triple(null, null, null)
-        val parts = text.split(", ").map { it.trim() }
+        val parts = text.split(", ").map { it.trim() }.toMutableList()
+        // SmartTube metadata is "<title>, <channel> • <views> • Published on
+        // <date>, <year>, null". The comma before the year belongs to the
+        // date, not to an artist/album pair, so put the year back with it.
+        // The trailing null marker is kept: it tells the split below that the
+        // last real field is the artist and everything before it is the title.
+        val yearIndex = if (parts.lastOrNull() == "null") parts.size - 2 else parts.size - 1
+        if (yearIndex >= 1 &&
+            parts[yearIndex].matches(Regex("""\d{4}""")) &&
+            parts[yearIndex - 1].contains("Published on", ignoreCase = true)
+        ) {
+            val year = parts.removeAt(yearIndex)
+            parts[yearIndex - 1] = parts[yearIndex - 1] + ", " + year
+        }
         fun clean(value: String?): String? = value
             ?.takeUnless { it.isEmpty() || it == "null" }
             ?.takeUnless { it.equals("Unknown Artist", ignoreCase = true) }

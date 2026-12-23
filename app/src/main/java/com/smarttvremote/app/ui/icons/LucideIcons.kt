@@ -293,6 +293,8 @@ object Lucide {
 
     // Solid transport glyphs — the reference playback row uses filled shapes.
     val Rewind = filledIcon("rewind", "M11 19 2 12l9-7z", "M22 19 13 12l9-7z")
+    val RotateCcw = strokeIcon("rotate-ccw", "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5")
+    val RotateCw = strokeIcon("rotate-cw", "M21 12a9 9 0 1 1-9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", "M21 3v5h-5")
     val FastForward = filledIcon("fast-forward", "M13 19 22 12l-9-7z", "M2 19 11 12l-9-7z")
     val SkipPrevious = filledIcon("skip-back", "M19 20 9 12l10-8z", "M5 19V5")
     val SkipNext = filledIcon("skip-forward", "M5 4l10 8-10 8z", "M19 5v14")

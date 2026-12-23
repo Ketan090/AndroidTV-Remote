@@ -1503,7 +1503,6 @@ private fun WideHoldKey(
 
 @Composable
 private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
-    val scheme = MaterialTheme.colorScheme
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
@@ -1540,53 +1539,12 @@ private fun MusicTab(viewModel: AppViewModel, haptics: Boolean) {
             onPrevious = viewModel::musicPrevious,
             onPlayPause = { viewModel.keyTap(RemoteKeys.MEDIA_PLAY_PAUSE) },
             onNext = { viewModel.keyTap(RemoteKeys.MEDIA_NEXT) },
+            onSeekBack = { viewModel.keyTap(RemoteKeys.DPAD_LEFT) },
+            onSeekForward = { viewModel.keyTap(RemoteKeys.DPAD_RIGHT) },
             onSeekFraction = viewModel::seekToFraction,
             onSeekSteps = dispatchSeek,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            PillKey(
-                icon = Lucide.Rewind,
-                label = "Rewind",
-                // SmartTube ignores KEYCODE_MEDIA_REWIND; D-pad left is its
-                // real -10 s seek key and works in every TV player.
-                code = RemoteKeys.DPAD_LEFT,
-                viewModel = viewModel,
-                haptics = haptics,
-                modifier = Modifier.weight(1f),
-                tapOnly = true,
-            )
-            PillKey(
-                icon = Lucide.Stop,
-                label = "Stop",
-                code = RemoteKeys.MEDIA_STOP,
-                viewModel = viewModel,
-                haptics = haptics,
-                modifier = Modifier.weight(1f),
-                tapOnly = true,
-            )
-            PillKey(
-                icon = Lucide.FastForward,
-                label = "Forward",
-                // D-pad right is the real +10 s seek key (MEDIA_FAST_FORWARD
-                // is ignored by SmartTube).
-                code = RemoteKeys.DPAD_RIGHT,
-                viewModel = viewModel,
-                haptics = haptics,
-                modifier = Modifier.weight(1f),
-                tapOnly = true,
-            )
-        }
-
-        Text(
-            text = "Tap or drag the white dot to seek",
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+            onMute = { viewModel.keyTap(RemoteKeys.VOLUME_MUTE) },
+            onStop = { viewModel.keyTap(RemoteKeys.MEDIA_STOP) },
         )
     }
 }
@@ -1603,160 +1561,164 @@ private fun PlayerOverlay(
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    onSeekBack: () -> Unit,
+    onSeekForward: () -> Unit,
     onSeekFraction: (Float) -> Unit,
     onSeekSteps: (Int) -> Unit,
+    onMute: () -> Unit,
+    onStop: () -> Unit,
 ) {
     val info = (state as? TvNowPlayingState.Watching)?.info
     val playing = info?.status == PlaybackStatus.PLAYING
-    val shape = RoundedCornerShape(30.dp)
-    Box(
+    val shape = RoundedCornerShape(28.dp)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(244.dp)
             .clip(shape)
-            .background(Color(0xFF181B20))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), shape),
+            .background(Color(0xFF16181D))
+            .border(1.dp, Color.White.copy(alpha = 0.07f), shape)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
     ) {
-        // Uniform dark veil behind the white text and controls.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.22f)),
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+        // Status line: live state dot + player name.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Lucide.Play,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier
-                            .padding(start = 2.dp)
-                            .size(14.dp),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (info != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(statusDotColor(info.status)),
-                        )
-                        Text(
-                            text = "${info.status.label} · ${TvAppLabels.labelFor(info.packageName)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        text = overlayTitle(info, state),
-                        color = Color.White,
-                        fontSize = 23.sp,
-                        lineHeight = 27.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = overlaySubtitle(info, state),
-                        color = Color.White.copy(alpha = 0.86f),
-                        fontSize = 15.sp,
-                        lineHeight = 19.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    when (state) {
-                        TvNowPlayingState.NeedsPermission -> OverlayTextButton(
-                            label = "Show what's playing",
-                            haptics = haptics,
-                            onClick = onEnable,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                        is TvNowPlayingState.Unavailable -> OverlayTextButton(
-                            label = "Retry",
-                            haptics = haptics,
-                            onClick = onRetry,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                        else -> Unit
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                OverlayPrimaryPlayButton(
-                    playing = playing,
-                    haptics = haptics,
-                    onClick = onPlayPause,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                OverlayTransportButton(
-                    icon = Lucide.SkipPrevious,
-                    contentDescription = "Previous",
-                    haptics = haptics,
-                    onClick = onPrevious,
-                )
-                if (info != null) {
-                    PlayerSeekBar(
-                        info = info,
-                        haptics = haptics,
-                        modifier = Modifier.weight(1f),
-                        onSeekFraction = onSeekFraction,
-                        onSeekSteps = onSeekSteps,
-                    )
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (info != null) statusDotColor(info.status)
+                        else Color.White.copy(alpha = 0.35f),
+                    ),
+            )
+            Text(
+                text = if (info != null) {
+                    "${info.status.label} · ${TvAppLabels.labelFor(info.packageName)}"
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 8.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color.White.copy(alpha = 0.22f)),
-                    )
-                }
-                OverlayTransportButton(
-                    icon = Lucide.SkipNext,
-                    contentDescription = "Next",
-                    haptics = haptics,
-                    onClick = onNext,
-                )
-            }
+                    "Media"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.72f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = overlayTitle(info, state),
+            color = Color.White,
+            fontSize = 23.sp,
+            lineHeight = 27.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val subtitle = overlaySubtitle(info, state)
+        if (subtitle.isNotEmpty()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = subtitle,
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        when (state) {
+            TvNowPlayingState.NeedsPermission -> OverlayTextButton(
+                label = "Show what's playing",
+                haptics = haptics,
+                onClick = onEnable,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            is TvNowPlayingState.Unavailable -> OverlayTextButton(
+                label = "Retry",
+                haptics = haptics,
+                onClick = onRetry,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            else -> Unit
+        }
+        Spacer(Modifier.height(14.dp))
+        if (info != null) {
+            PlayerSeekBar(
+                info = info,
+                haptics = haptics,
+                modifier = Modifier.fillMaxWidth(),
+                onSeekFraction = onSeekFraction,
+                onSeekSteps = onSeekSteps,
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 16.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            OverlayTransportButton(
+                icon = Lucide.SkipPrevious,
+                contentDescription = "Previous",
+                haptics = haptics,
+                onClick = onPrevious,
+            )
+            // SmartTube ignores MEDIA_REWIND/FAST_FORWARD; the D-pad
+            // left/right keys are the real -10 s/+10 s seeks.
+            SeekStepButton(
+                icon = Lucide.RotateCcw,
+                contentDescription = "Back 10 seconds",
+                haptics = haptics,
+                onClick = onSeekBack,
+            )
+            OverlayPrimaryPlayButton(
+                playing = playing,
+                haptics = haptics,
+                onClick = onPlayPause,
+            )
+            SeekStepButton(
+                icon = Lucide.RotateCw,
+                contentDescription = "Forward 10 seconds",
+                haptics = haptics,
+                onClick = onSeekForward,
+            )
+            OverlayTransportButton(
+                icon = Lucide.SkipNext,
+                contentDescription = "Next",
+                haptics = haptics,
+                onClick = onNext,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OverlayUtilityPill(
+                icon = Lucide.VolumeOff,
+                label = "Mute",
+                haptics = haptics,
+                onClick = onMute,
+                modifier = Modifier.weight(1f),
+            )
+            OverlayUtilityPill(
+                icon = Lucide.Stop,
+                label = "Stop",
+                haptics = haptics,
+                onClick = onStop,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -1900,6 +1862,117 @@ private fun OverlayTransportButton(
             contentDescription = null,
             tint = Color.White,
             modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+@Composable
+private fun SeekStepButton(
+    icon: ImageVector,
+    contentDescription: String,
+    haptics: Boolean,
+    onClick: () -> Unit,
+) {
+    val tick = rememberHaptics(haptics)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
+        label = "seekStepScale",
+    )
+    Box(
+        modifier = Modifier
+            .size(46.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(
+                if (focused || pressed) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+            )
+            .border(
+                1.5.dp,
+                if (focused) Color(0xFFB9D7FF) else Color.Transparent,
+                CircleShape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+            ) {
+                tick()
+                onClick()
+            }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(30.dp),
+        )
+        Text(
+            text = "10",
+            color = Color.White,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun OverlayUtilityPill(
+    icon: ImageVector,
+    label: String,
+    haptics: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tick = rememberHaptics(haptics)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier
+            .height(44.dp)
+            .clip(CircleShape)
+            .background(
+                if (pressed) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.09f),
+            )
+            .border(
+                1.5.dp,
+                if (focused) Color(0xFFB9D7FF) else Color.Transparent,
+                CircleShape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+            ) {
+                tick()
+                onClick()
+            },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
         )
     }
 }

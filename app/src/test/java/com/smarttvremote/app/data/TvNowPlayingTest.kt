@@ -95,6 +95,26 @@ class TvNowPlayingTest {
     }
 
     @Test
+    fun parsesSmartTubeMetadataWithPublishDate() {
+        val dump = dump(
+            session(
+                pkg = "org.smarttube.stable",
+                metadata = "I Bought - Amazon's Top Rated Gadgets !, " +
+                    "Gyan Therapy • 902K views • Published on Jul 18, 2026, null",
+            ),
+            mediaButton = "org.smarttube.stable/org.smarttube.stable",
+        )
+
+        val info = TvNowPlayingParser.parse(dump)!!
+        assertEquals("I Bought - Amazon's Top Rated Gadgets !", info.title)
+        assertEquals(
+            "Gyan Therapy • 902K views • Published on Jul 18, 2026",
+            info.artist,
+        )
+        assertNull(info.album)
+    }
+
+    @Test
     fun parsesPausedStateAndPositionWithoutDuration() {
         val dump = dump(
             session(

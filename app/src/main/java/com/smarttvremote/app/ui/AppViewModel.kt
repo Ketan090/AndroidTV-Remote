@@ -590,6 +590,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (isBrightness || code == RemoteKeys.VOLUME_UP || code == RemoteKeys.VOLUME_DOWN) {
             container.brightness.refresh()
         }
+        // Wake the now-playing poll for an immediate state refresh after a
+        // media/navigation key instead of waiting for the next tick.
+        if (nowPlayingWanted) container.nowPlaying.refresh()
     }
 
     private fun syncBrightness() {
@@ -780,8 +783,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (info.positionMs <= SMARTTUBE_RESTART_THRESHOLD_MS) return
         viewModelScope.launch {
             val deadline = System.currentTimeMillis() + SMARTTUBE_PREVIOUS_CONFIRM_WINDOW_MS
+            var lastRefresh = 0L
             while (System.currentTimeMillis() < deadline) {
                 delay(SMARTTUBE_PREVIOUS_POLL_MS)
+                val now = System.currentTimeMillis()
+                if (now - lastRefresh >= SMARTTUBE_PREVIOUS_REFRESH_MS) {
+                    lastRefresh = now
+                    container.nowPlaying.refresh()
+                }
                 val current = (nowPlaying.value as? TvNowPlayingState.Watching)?.info
                     ?: continue
                 if (current.packageName != info.packageName || current.title != info.title) {
@@ -789,6 +798,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (current.positionMs <= SMARTTUBE_RESTART_THRESHOLD_MS) {
                     container.connection.keyTap(RemoteKeys.MEDIA_PREVIOUS)
+                    container.nowPlaying.refresh()
                     return@launch
                 }
             }
@@ -858,6 +868,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // first MEDIA_PREVIOUS restarts the current video instead of going back.
         const val SMARTTUBE_RESTART_THRESHOLD_MS = 10_000L
         const val SMARTTUBE_PREVIOUS_CONFIRM_WINDOW_MS = 5_000L
-        const val SMARTTUBE_PREVIOUS_POLL_MS = 250L
+        const val SMARTTUBE_PREVIOUS_POLL_MS = 120L
+        const val SMARTTUBE_PREVIOUS_REFRESH_MS = 400L
     }
 }
