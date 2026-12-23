@@ -113,6 +113,7 @@ class TvNowPlayingManager(
         job = scope.launch {
             try {
                 var tick = 0
+                var revealAttempts = 0
                 while (isActive) {
                     val activeDevice = currentDevice ?: break
                     val dump = session.withClient(
@@ -132,6 +133,7 @@ class TvNowPlayingManager(
                         sessionKey = key
                         scrapedTotalMs = null
                         lastInfo = null
+                        revealAttempts = 0
                     }
 
                     if (parsed == null) {
@@ -153,10 +155,21 @@ class TvNowPlayingManager(
                     _state.value = TvNowPlayingState.Watching(tracked)
 
                     val hasNoDuration = tracked.durationMs == null
-                    if (sessionChanged && hasNoDuration) {
+                    val canScrapeUi = tracked.packageName in UI_SCRAPE_PACKAGES
+                    if (hasNoDuration && canScrapeUi && sessionChanged) {
                         // The player shows a duration that its media session
-                        // hides (SmartTube). Reveal the TV controls once and
-                        // read the real time labels / seek-bar bounds.
+                        // hides (SmartTube). Reveal the TV controls and read the
+                        // real time labels / seek-bar bounds.
+                        revealAttempts++
+                        scrapeUi(activeDevice, reveal = true)?.let { applyUi(it) }
+                    } else if (hasNoDuration && canScrapeUi && !sessionChanged &&
+                        tick > 0 && tick % UI_REVEAL_RETRY_TICKS == 0 &&
+                        revealAttempts < MAX_REVEAL_ATTEMPTS
+                    ) {
+                        // The first reveal can happen while the player is still
+                        // buffering or showing an ad; retry a few times so the
+                        // seek bar picks up the real duration and position.
+                        revealAttempts++
                         scrapeUi(activeDevice, reveal = true)?.let { applyUi(it) }
                     } else if (!sessionChanged && tick > 0 && tick % UI_SCRAPE_EVERY_TICKS == 0) {
                         // Cheap passive refresh while controls happen to be up.
@@ -308,5 +321,13 @@ class TvNowPlayingManager(
         const val UI_TIMEOUT_MS = 8_000L
         const val TAP_TIMEOUT_MS = 4_000L
         const val UI_SCRAPE_EVERY_TICKS = 5
+        const val UI_REVEAL_RETRY_TICKS = 4
+        const val MAX_REVEAL_ATTEMPTS = 4
+        val UI_SCRAPE_PACKAGES = setOf(
+            "org.smarttube.stable",
+            "org.smarttube.beta",
+            "com.liskovsoft.smarttubetv.beta",
+            "com.teamsmart.videomanager.tv",
+        )
     }
 }

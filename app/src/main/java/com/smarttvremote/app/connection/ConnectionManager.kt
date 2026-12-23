@@ -169,7 +169,6 @@ class ConnectionManager(
             withContext(Dispatchers.IO) { vault.delete(deviceId) }
             repository.remove(deviceId)
             if (_activeDeviceId.value == deviceId) _activeDeviceId.value = null
-            message("TV removed from this phone.", MessageTone.INFO)
         }
     }
 
@@ -179,7 +178,6 @@ class ConnectionManager(
             withContext(Dispatchers.IO) { vault.deleteAll() }
             repository.clearDevices()
             _activeDeviceId.value = null
-            message("All paired TVs were removed.", MessageTone.INFO)
         }
     }
 
@@ -478,10 +476,7 @@ class ConnectionManager(
 
     fun keyDown(code: Int) {
         val state = _connection.value as? ConnectionState.Connected ?: return
-        if (!supportsKey(state.supportedFeatures, code)) {
-            message(unsupportedKeyMessage(code), MessageTone.ERROR)
-            return
-        }
+        if (!supportsKey(state.supportedFeatures, code)) return
         val client = currentClient ?: return
         if (client.sendKey(code, KeyDirection.START_LONG)) bumpCommands()
     }
@@ -492,38 +487,27 @@ class ConnectionManager(
 
     fun keyTap(code: Int) {
         val state = _connection.value as? ConnectionState.Connected ?: return
-        if (!supportsKey(state.supportedFeatures, code)) {
-            message(unsupportedKeyMessage(code), MessageTone.ERROR)
-            return
-        }
+        if (!supportsKey(state.supportedFeatures, code)) return
         val client = currentClient ?: return
         if (client.sendKey(code, KeyDirection.SHORT)) bumpCommands()
     }
 
     fun sendText(text: String): Boolean {
-        val state = _connection.value as? ConnectionState.Connected
-            ?: return false.also { message("Connect to a TV first.", MessageTone.ERROR) }
-        if (state.supportedFeatures and RemoteFeatures.IME == 0) {
-            message("This TV doesn't offer text input through the remote service.", MessageTone.ERROR)
-            return false
-        }
+        val state = _connection.value as? ConnectionState.Connected ?: return false
+        if (state.supportedFeatures and RemoteFeatures.IME == 0) return false
         if (text.isEmpty()) return false
         val client = currentClient ?: return false
         val sent = client.sendText(text)
-        if (sent) bumpCommands() else message("The connection is closed.", MessageTone.ERROR)
+        if (sent) bumpCommands()
         return sent
     }
 
     fun launchApp(link: String): Boolean {
-        val state = _connection.value as? ConnectionState.Connected
-            ?: return false.also { message("Connect to a TV first.", MessageTone.ERROR) }
-        if (state.supportedFeatures and RemoteFeatures.APP_LINK == 0) {
-            message("This TV doesn't offer app-link launching through the remote service.", MessageTone.ERROR)
-            return false
-        }
+        val state = _connection.value as? ConnectionState.Connected ?: return false
+        if (state.supportedFeatures and RemoteFeatures.APP_LINK == 0) return false
         val client = currentClient ?: return false
         val sent = client.sendAppLink(link)
-        if (sent) bumpCommands() else message("The connection is closed.", MessageTone.ERROR)
+        if (sent) bumpCommands()
         return sent
     }
 
@@ -533,14 +517,6 @@ class ConnectionManager(
         RemoteKeys.POWER, RemoteKeys.TV_POWER ->
             features and RemoteFeatures.POWER != 0
         else -> features and RemoteFeatures.KEY != 0
-    }
-
-    private fun unsupportedKeyMessage(code: Int): String = when (code) {
-        RemoteKeys.VOLUME_UP, RemoteKeys.VOLUME_DOWN, RemoteKeys.MUTE, RemoteKeys.VOLUME_MUTE ->
-            "This TV doesn't offer volume control through the remote service."
-        RemoteKeys.POWER, RemoteKeys.TV_POWER ->
-            "This TV doesn't offer power control through the remote service."
-        else -> "This TV doesn't offer key commands through the remote service."
     }
 
     private fun bumpCommands() {
@@ -554,14 +530,10 @@ class ConnectionManager(
     fun voiceDown() {
         val state = _connection.value as? ConnectionState.Connected ?: return
         if (_voice.value !is VoiceState.Idle) return
-        if (state.supportedFeatures and RemoteFeatures.VOICE == 0) {
-            message("This TV doesn't offer voice search through the remote service.", MessageTone.ERROR)
-            return
-        }
+        if (state.supportedFeatures and RemoteFeatures.VOICE == 0) return
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            message("Allow microphone access to use voice search.", MessageTone.ERROR)
             return
         }
         val client = currentClient ?: return
@@ -588,10 +560,6 @@ class ConnectionManager(
 
         if (session == null) {
             _voice.value = VoiceState.Idle
-            message(
-                "The TV didn't open a voice session. Voice search may not be available on this screen.",
-                MessageTone.ERROR,
-            )
             return
         }
         if (currentClient !== client || _connection.value !is ConnectionState.Connected) {
@@ -607,23 +575,21 @@ class ConnectionManager(
             return
         }
 
-        var errorText: String? = null
         try {
             withContext(Dispatchers.IO) { streamMicrophone(client, session) }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: SecurityException) {
-            errorText = "Microphone permission is required for voice search."
-        } catch (e: IllegalStateException) {
-            errorText = e.message ?: "The microphone couldn't start."
-        } catch (e: Exception) {
-            errorText = "Voice input stopped: ${e.message ?: "unknown error"}."
+        } catch (_: SecurityException) {
+            // Microphone access can be revoked while a session is held.
+        } catch (_: IllegalStateException) {
+            // The microphone couldn't start; the voice bar returns to idle.
+        } catch (_: Exception) {
+            // Voice input stopped; the voice bar returns to idle.
         } finally {
             activeAudio = null
             if (currentClient === client && !client.isClosed) client.sendVoiceEnd(session)
             _voice.value = VoiceState.Idle
         }
-        errorText?.let { message(it, MessageTone.ERROR) }
     }
 
     private fun streamMicrophone(client: RemoteClient, sessionId: Int) {

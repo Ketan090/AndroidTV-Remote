@@ -142,7 +142,6 @@ import com.smarttvremote.app.data.TvNowPlaying
 import com.smarttvremote.app.data.seekKeySteps
 import com.smarttvremote.app.protocol.RemoteFeatures
 import com.smarttvremote.app.protocol.RemoteKeys
-import com.smarttvremote.app.ui.components.FeatureUnavailableCard
 import com.smarttvremote.app.ui.components.GlassCard
 import com.smarttvremote.app.ui.components.HoldKey
 import com.smarttvremote.app.ui.components.IconSurfaceButton
@@ -219,12 +218,6 @@ fun RemoteScreen(viewModel: AppViewModel) {
         micGranted = granted
         // The system prompt has been answered once; never ask automatically again.
         viewModel.dismissMicPrompt()
-        if (granted) {
-            viewModel.show(
-                "Microphone ready. Hold the voice button and speak.",
-                com.smarttvremote.app.connection.MessageTone.INFO,
-            )
-        }
     }
 
     val requestMic = {
@@ -364,7 +357,7 @@ fun RemoteScreen(viewModel: AppViewModel) {
 
                 is ConnectionState.Connecting -> CenteredState(
                     title = "Connecting to ${state.deviceName}",
-                    message = "Opening the secure remote connection on port 6466. The TV may wake from standby.",
+                    message = "Port 6466",
                     busy = true,
                     onBack = { viewModel.disconnectAndGoHome() },
                     backLabel = "Cancel",
@@ -372,7 +365,7 @@ fun RemoteScreen(viewModel: AppViewModel) {
 
                 is ConnectionState.Reconnecting -> CenteredState(
                     title = "Reconnecting to ${state.deviceName}",
-                    message = "The connection dropped. Attempt ${state.attempt} of ${state.maxAttempts}…",
+                    message = "Attempt ${state.attempt} of ${state.maxAttempts}…",
                     busy = true,
                     onBack = { viewModel.disconnectAndGoHome() },
                     backLabel = "Stop trying",
@@ -385,7 +378,7 @@ fun RemoteScreen(viewModel: AppViewModel) {
 
                 ConnectionState.Disconnected -> CenteredState(
                     title = "Not connected",
-                    message = "The remote is disconnected. Reconnect to ${device?.name ?: "your TV"} to start controlling it.",
+                    message = "${device?.name ?: "TV"} · disconnected",
                     busy = false,
                     onBack = { device?.let { viewModel.openRemote(it.id) } },
                     backLabel = "Reconnect",
@@ -639,11 +632,6 @@ private fun FailedConnectionState(viewModel: AppViewModel, state: ConnectionStat
                 }
             }
         }
-        SpacerHeight(14.dp)
-        FeatureUnavailableCard(
-            title = "If it keeps failing",
-            message = "Check that the TV is powered on (not fully off), awake, and on the same Wi-Fi network as this phone. If the TV was reset or its old pairing removed, pair it again.",
-        )
     }
 }
 
@@ -793,12 +781,6 @@ private fun ShortcutPickerDialog(
         title = { Text("Shortcut ${slot + 1}") },
         text = {
             Column {
-                Text(
-                    text = "Pick which app this button beside Power opens. Long-press any of the four buttons on the remote to change it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-                SpacerHeight(10.dp)
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2196,7 +2178,7 @@ private fun PlayerSeekBar(
                 )
             } else {
                 Text(
-                    text = "Duration not reported",
+                    text = "No duration",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.62f),
                     maxLines = 1,
@@ -2216,14 +2198,11 @@ private fun overlayTitle(info: TvNowPlaying?, state: TvNowPlayingState): String 
 
 private fun overlaySubtitle(info: TvNowPlaying?, state: TvNowPlayingState): String = when {
     info != null -> nowPlayingSubtitle(info)
-    state is TvNowPlayingState.Watching -> "Start something on the TV and it will show up here."
-    state is TvNowPlayingState.NeedsPermission ->
-        "Allow TV debugging once to show the title, state and progress here."
+    state is TvNowPlayingState.NeedsPermission -> "Allow TV debugging in Music"
     state is TvNowPlayingState.Connecting && state.waitingForApproval ->
-        "Approve the debugging prompt on the TV."
-    state is TvNowPlayingState.Connecting -> "Checking what's playing on the TV…"
+        "Allow debugging on the TV"
     state is TvNowPlayingState.Unavailable -> state.message
-    else -> "Controls the media app that's playing on your TV."
+    else -> ""
 }
 
 private fun statusDotColor(status: PlaybackStatus): Color = when (status) {
@@ -2658,14 +2637,6 @@ private fun TouchpadTab(viewModel: AppViewModel, haptics: Boolean) {
                 }
             }
         }
-
-        Text(
-            text = "Android TV's Remote Service has no pointer or cursor API, so swipes are translated into D-pad direction presses.",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),

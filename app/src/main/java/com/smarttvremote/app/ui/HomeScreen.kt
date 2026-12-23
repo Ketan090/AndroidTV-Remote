@@ -53,7 +53,6 @@ import com.smarttvremote.app.data.PairedDevice
 import com.smarttvremote.app.network.DiscoveredTv
 import com.smarttvremote.app.network.DiscoveryKind
 import com.smarttvremote.app.ui.components.DiscoveryRadar
-import com.smarttvremote.app.ui.components.FeatureUnavailableCard
 import com.smarttvremote.app.ui.components.GlassCard
 import com.smarttvremote.app.ui.components.IconSurfaceButton
 import com.smarttvremote.app.ui.components.PillTone
@@ -153,7 +152,7 @@ fun HomeScreen(viewModel: AppViewModel) {
 
             if (discovered.isEmpty()) {
                 item {
-                    DiscoveryEmptyCard(scanning = scanning, showOthers = settings.showOtherDevices)
+                    DiscoveryEmptyCard(scanning = scanning)
                 }
             } else {
                 items(discovered.size, key = { "found-${discovered[it].key}" }) { index ->
@@ -186,13 +185,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                         text = "TV IP address",
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    SpacerHeight(4.dp)
-                    Text(
-                        text = "Find it on the TV under Settings → Network & Internet (or Settings → About → Status).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    SpacerHeight(12.dp)
+                    SpacerHeight(10.dp)
                     OutlinedTextField(
                         value = manualHost,
                         onValueChange = { value ->
@@ -246,19 +239,6 @@ fun HomeScreen(viewModel: AppViewModel) {
                     },
                 )
             }
-
-            item {
-                FeatureUnavailableCard(
-                    title = "Before you start",
-                    message = "The TV must be awake and on the same Wi-Fi network. This phone controls Android TV / Google TV through the TV's built-in Remote Service — nothing is installed on the TV, and no account or cloud service is involved.",
-                )
-            }
-            item {
-                FeatureUnavailableCard(
-                    title = "Not supported by the protocol",
-                    message = "Turning the TV on from fully off over Wi-Fi, listing installed apps, QR pairing for third-party remotes, screen mirroring and screenshots are not offered by the Remote Service to phone clients. Voice search and text entry depend on the TV's firmware and the current screen.",
-                )
-            }
         }
     }
 }
@@ -281,11 +261,6 @@ private fun HomeHeader(onSettings: () -> Unit) {
                 text = "Remote",
                 style = MaterialTheme.typography.displayMedium,
                 color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = "Private, local control for Android TV",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         IconSurfaceButton(onClick = onSettings) {
@@ -386,7 +361,7 @@ private fun PairedDeviceCard(
 }
 
 @Composable
-private fun DiscoveryEmptyCard(scanning: Boolean, showOthers: Boolean) {
+private fun DiscoveryEmptyCard(scanning: Boolean) {
     GlassCard {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -395,18 +370,8 @@ private fun DiscoveryEmptyCard(scanning: Boolean, showOthers: Boolean) {
             DiscoveryRadar(active = scanning, size = 150.dp)
             SpacerHeight(8.dp)
             Text(
-                text = if (scanning) "Looking for Android TVs on your Wi-Fi…" else "No TVs found yet",
+                text = if (scanning) "Searching Wi-Fi…" else "No TVs found",
                 style = MaterialTheme.typography.titleMedium,
-            )
-            SpacerHeight(4.dp)
-            Text(
-                text = if (showOthers) {
-                    "Make sure the TV is on and connected to the same network as this phone. You can also enter the TV's IP address below or scan the network."
-                } else {
-                    "Make sure the TV is on and connected to the same network as this phone. Other device types are hidden in Settings."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -479,17 +444,10 @@ private fun DiscoveredTvCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!supported) {
+            if (supported && tv.standby == true) {
                 SpacerHeight(4.dp)
                 Text(
-                    text = tv.unsupportedReason.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            } else if (tv.standby == true) {
-                SpacerHeight(4.dp)
-                Text(
-                    text = "Reported in standby — wake the TV before pairing.",
+                    text = "In standby",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.secondary,
                 )
@@ -540,13 +498,7 @@ private fun SubnetScanCard(
                 style = MaterialTheme.typography.titleMedium,
             )
         }
-        SpacerHeight(6.dp)
-        Text(
-            text = "If the TV doesn't appear above (some routers block mDNS), probe the local network for the TV's pairing port. Devices are listed even before pairing proves what they are.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SpacerHeight(12.dp)
+        SpacerHeight(10.dp)
         when (state) {
             is ScanUi.Idle -> {
                 Button(

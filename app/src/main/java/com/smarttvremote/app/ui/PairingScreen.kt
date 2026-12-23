@@ -162,8 +162,8 @@ private fun ConnectingBlock(state: PairingUi) {
         )
         SpacerHeight(8.dp)
         Text(
-            text = "Opening a secure connection to ${state.host} on port 6467. Keep the TV awake.",
-            style = MaterialTheme.typography.bodyMedium,
+            text = "${state.host} · port 6467",
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
@@ -202,7 +202,7 @@ private fun CodeBlock(
         )
         SpacerHeight(8.dp)
         Text(
-            text = "A pairing request from this phone is waiting on ${state.serverName ?: "the TV"}. The TV shows a 6-character code — letters A–F and digits.",
+            text = "Code shown on ${state.serverName ?: "the TV"}",
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -296,13 +296,6 @@ private fun CodeBlock(
             }
         }
         SpacerHeight(18.dp)
-        Text(
-            text = "The TV may show a confirmation prompt after the code is accepted. Keep this screen open until the remote appears.",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        SpacerHeight(8.dp)
         TextButton(onClick = onCancel, enabled = !verifying) {
             Text("Cancel pairing")
         }
@@ -339,7 +332,7 @@ private fun SuccessBlock(state: PairingUi) {
         )
         SpacerHeight(8.dp)
         Text(
-            text = "${state.serverName ?: "Your TV"} is now saved on this phone. Opening the remote…",
+            text = "${state.serverName ?: "TV"} saved · opening remote…",
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -380,7 +373,7 @@ private fun FailedBlock(state: PairingUi, onRetry: () -> Unit, onCancel: () -> U
         )
         SpacerHeight(8.dp)
         Text(
-            text = state.error ?: "Something went wrong while pairing with ${state.host}.",
+            text = state.error ?: "Couldn't pair with ${state.host}.",
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

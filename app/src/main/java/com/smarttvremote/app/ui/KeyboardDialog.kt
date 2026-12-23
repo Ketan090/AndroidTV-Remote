@@ -151,8 +151,8 @@ fun TvKeyboardDialog(
 
                     if (!supported) {
                         FeatureUnavailableCard(
-                            title = "Text input isn't available on this TV",
-                            message = "This TV doesn't advertise the IME feature in the Remote Service handshake, so the phone can't type into TV text fields. You can still navigate with the Remote or Trackpad tabs.",
+                            title = "Text input not supported by this TV",
+                            message = "Use Remote or Trackpad to navigate.",
                         )
                     } else {
                         if (field != null) {
@@ -256,12 +256,6 @@ fun TvKeyboardDialog(
                         ) {
                             Text("Send to TV")
                         }
-
-                        Text(
-                            text = "Text is inserted at the cursor of the focused field on the TV. If no text field is open on the TV, the TV may reject it.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
                     }
                 }
             }

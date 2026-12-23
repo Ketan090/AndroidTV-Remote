@@ -4,11 +4,11 @@ A phone-only Android remote for **Android TV / Google TV** that speaks the real 
 
 Nothing is installed on the TV, there is no cloud, no account, no analytics and no ads. All traffic stays on your local network.
 
-| Home | Remote | Touchpad | Music | Settings |
+| Home | Remote | Trackpad | Music | Settings |
 | --- | --- | --- | --- | --- |
-| ![Home](docs/screenshots/01-home.png) | ![Remote](docs/screenshots/03-remote.png) | ![Touchpad](docs/screenshots/04-touchpad.png) | ![Music](docs/screenshots/05-music.png) | ![Settings](docs/screenshots/06-settings.png) |
+| ![Home](docs/screenshots/01-home.png) | ![Remote](docs/screenshots/03-remote.png) | ![Trackpad](docs/screenshots/04-touchpad.png) | ![Music](docs/screenshots/05-music.png) | ![Settings](docs/screenshots/06-settings.png) |
 
-> Screenshots were taken on a Pixel 6 Pro emulator (Android 13) running the debug build, paired to a real Acer R10G Google TV (Android 14, Remote Service 6.9.906821247) on the local network. The Remote, Music and Settings screens show live state reported by that TV.
+> Screenshots were taken on a Pixel 6 Pro emulator (Android 13) running the debug build, paired to a real MOKA R10G Google TV (Android 14, Remote Service 6.9.906821247) on the local network. The Remote, Music and Settings screens show live state reported by that TV.
 
 ## Features
 
@@ -31,28 +31,27 @@ Nothing is installed on the TV, there is no cloud, no account, no analytics and 
 - **Remote control**
   - Segmented **Remote / Trackpad / Music** layout with a clean wedge D-pad (hold to auto-repeat), OK, Back, Home, Mute and a Power button.
   - Volume rocker on the left and Brightness rocker on the right of the D-pad in the default **Exact** layout (Standard keeps both rockers on the right). Both rockers show their live percentage in the centre (`--` when the TV hasn't reported it): volume from the TV's `RemoteSetVolumeLevel` message (with an ADB fallback on the music stream), brightness by reading the TV's `screen_brightness` over the approved debugging bridge.
-  - The TV's Remote Service ignores brightness key codes, so the Brightness rocker sends real `KEYCODE_BRIGHTNESS_UP`/`DOWN` key events over the approved ADB bridge (verified on the test TV: panel 128 → 219 → 128, readout 50% → 86% → 50%); without ADB it falls back to the remote-service key.
+  - The TV's Remote Service ignores brightness key codes, so the Brightness rocker sends real `KEYCODE_BRIGHTNESS_UP`/`DOWN` key events over the approved ADB bridge (verified on the test TV: `screen_brightness` 149 → 255 → 149, readout 58% → 100% → 58%); without ADB it falls back to the remote-service key.
   - Volume and Brightness rockers use scroll-wheel-style haptic detent ticks synchronised with every adjustment step (taps and drags), with no extra sliders or wheels.
   - 3 × 2 quick-action grid styled as soft light-grey tiles with a centred icon over its label: **Input menu**, **App list**, **Menu** on the first row; **Wi-Fi**, **Bluetooth**, **Settings** on the second.
   - Four customizable app shortcuts beside the Power button (defaults: **SmartTube**, **Open Browser**, **VLC**, **NetMirror** in that order). Tap to launch the app on the TV over ADB; edit via the picker to choose any installed TV app, or reset to defaults.
   - Press-and-hold behaviour: every press sends `START_LONG` on finger-down and `END_LONG` on finger-up, which the real TV interprets as a click for quick taps and as long-press / native auto-repeat when held. Media/power/mute/extra keys use `SHORT`.
   - Haptic tick (can be disabled in Settings).
-- **Touchpad**
-  - Swipe to send D-pad direction presses (directional swipes with repeat for long swipes), tap to select, dedicated Back/Home/Play-Pause buttons.
-  - The protocol has no pointer/cursor API for third-party clients, so the UI says plainly that swipes are translated into D-pad presses.
+- **Trackpad**
+  - Swipe to send D-pad direction presses (directional swipes with repeat for long swipes), tap to select, and dedicated Back/Home buttons.
 - **Keyboard / text entry**
   - Type on the phone keyboard and send text to the focused TV text field through the TV's IME service (`remote_ime_batch_edit`), with Backspace, Enter and Clear keys.
   - The keyboard dialog opens automatically when the TV sends `remote_ime_show_request` (field 22).
 - **Voice search**
   - Hold-to-talk bar streams 16-bit mono 8 kHz PCM (8 KB chunks) to the TV using the protocol's voice session (`KEYCODE_SEARCH` → `remote_voice_begin` → `remote_voice_payload` → `remote_voice_end`).
-  - Requests `RECORD_AUDIO` at runtime only when you first hold the button. If you decline, the app shows a one-time explanation with a shortcut to Android's app settings instead of asking again on every press. If the TV does not start a voice session, the app times out with a truthful message.
+  - Requests `RECORD_AUDIO` at runtime only when you first hold the button. If you decline, the voice bar itself shows "Microphone off. Tap to enable" and opens Android's app settings on tap instead of asking again. If the TV does not start a voice session, the app times out honestly.
 - **Music & now-playing (truthful, opt-in)**
   - Standard Android TV media keys (Rewind, Previous, Play/Pause, Next, Forward, Stop) for whichever app is playing.
   - The Music tab is a flat dark, rounded video-player-style overlay: small play badge top-left, status and app name top-right, white title and subtitle on the left, a prominent white squircle **Play/Pause** button on the right, and a bottom row of **Previous**, a thin horizontal seek bar with an always-visible white circular dot, and **Next**. Works with touch and with D-pad / keyboard focus (left/right on the focused bar seeks; Centre activates the focused button).
   - No fake TV-screen backdrop or video/audio thumbnail is shown: Android TV's media-session dump exposes no artwork and the Remote Service has no thumbnail message, so the card shows the real title, subtitle, state and timing on a flat dark surface.
   - Controls stay visible at all times (no auto-hide), with smooth press, focus and thumb-size animations.
-  - Real-time sync: the title, subtitle, state, elapsed time and filled bar come from the TV's real media session over the optional debugging bridge (ADB). A determinate fill and duration appear **only** when the TV reports or exposes a real duration (SmartTube's own on-screen time labels are read through the debugging bridge); when no duration is known the dot rests at the very start **00:00**, keeps the bar unfilled and the overlay says "Duration not reported" rather than inventing progress.
-  - Seeking: with a known duration, tapping or dragging the white dot jumps the TV to that exact timestamp — for SmartTube the app reads the TV's own on-screen seek-bar bounds via `uiautomator dump` and taps the matching spot on the TV seek bar, so the jump is exact (and the phone updates after the TV's position confirms it). Players whose seek bar cannot be read fall back to real left/right key taps (about 10 s per step) with an `≈ ±Ns` readout; no fake percentage is ever drawn.
+  - Real-time sync: the title, subtitle, state, elapsed time and filled bar come from the TV's real media session over the optional debugging bridge (ADB). A determinate fill and duration appear **only** when the TV reports or exposes a real duration (SmartTube's own on-screen time labels are read through the debugging bridge, with a few retries if controls are hidden); when no duration is known the dot rests at the very start **00:00**, keeps the bar unfilled and the overlay says "No duration" rather than inventing progress.
+  - Seeking: with a known duration, tapping or dragging the white dot jumps the TV to that exact timestamp — for SmartTube the app reads the TV's own on-screen seek-bar bounds via `uiautomator dump` and taps the matching spot on the TV seek bar, so the jump is exact (verified on the test TV: dragging the dot moved SmartTube from ~7:02 to ~8:00 and the phone re-synced to the TV's new position). Players whose seek bar cannot be read fall back to real left/right key taps (about 10 s per step) with an `≈ ±Ns` readout; no fake percentage is ever drawn.
   - When there is no real session, or the TV hasn't approved debugging, the overlay says so and shows nothing invented. Nothing is polled when the Music tab is closed or the app is in the background.
 - **Apps & TV settings (opt-in ADB over Wi-Fi)**
   - Android TV's Remote Service has no installed-app list, APK install or settings-launch message. With developer debugging enabled on the TV (port 5555), the app can read the TV's real launcher list, start apps, install APKs, uninstall apps, and open the TV's **Wi-Fi** and **Bluetooth** settings panels directly.
@@ -66,9 +65,9 @@ Nothing is installed on the TV, there is no cloud, no account, no analytics and 
   - **Diagnostics:** connection state, the persistent key's MD5 fingerprint and recent log lines are shown in **Settings → TV debugging bridge** and written to logcat with tag `SmartTvRemoteAdb`.
 - **Design & UX**
   - Jetpack Compose + Material 3, **Inter** variable font (SF Pro isn't redistributable on Android), Apple-inspired premium minimalist look: soft white / true-black backgrounds, light-grey surfaces, pale-blue highlights, pill buttons, rounded cards and a dependency-free Lucide-style stroke icon set.
-  - Flat solid colors only (no gradients, radial glows, shadows or decorative noise), light/dark/system themes, edge-to-edge layout, animated navigation, snackbar messages with tone.
+  - Flat solid colors only (no gradients, radial glows, shadows or decorative noise), light/dark/system themes, edge-to-edge layout, animated navigation, and short status messages only for important events (connected/reconnected, TV or ADB errors).
   - Adaptive launcher icon built from the supplied logo artwork: the black Wi-Fi-arc / segmented-ring glyph on a white rounded square (density-specific PNG foregrounds, no vector duplicate).
-  - Clean, truthful UI: unavailable controls explain why instead of pretending to work; microphone permission is requested at most once via the system prompt and the in-app bar simply shows "Microphone off. Tap to enable" if denied, so no permission dialog repeats on every press.
+  - Clean, minimal UI: only primary values and controls are shown on each screen (IP address, TV certificate SHA-256, capabilities, ADB key fingerprint in Settings) with explanatory paragraphs removed; microphone permission is requested at most once via the system prompt and the in-app bar simply shows "Microphone off. Tap to enable" if denied, so no permission dialog repeats on every press.
   - Modern minimalist video-player overlay in the Music tab and soft light-grey reference-style quick-action tiles on the Remote tab, both with shared flat colours, rounded corners and haptic press feedback.
 - **Privacy**
   - Local network only; no backend, no SDKs for ads/analytics, `allowBackup=false`, no background services, microphone only while the voice button is held.
@@ -94,7 +93,7 @@ The TV still shows its normal debugging approval dialog the first time you use a
 
 ## Verified on a real TV
 
-Test setup: the debug APK installed on a **Pixel 6 Pro emulator (Android 13, API 33)** paired over the LAN to a real **Acer R10G Google TV (Android 14, Remote Service 6.9.906821247, features bitmask 639)**. Verification used the TV's own UI/audio state and `dumpsys` output via read-only adb inspection, not the app's own claims.
+Test setup: the debug APK installed on a **Pixel 6 Pro emulator (Android 13, API 33)** paired over the LAN to a real **MOKA R10G Google TV (Android 14, Remote Service 6.9.906821247, features bitmask 639)**. Verification used the TV's own UI/audio state and `dumpsys` output via read-only adb inspection, not the app's own claims.
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
@@ -103,13 +102,13 @@ Test setup: the debug APK installed on a **Pixel 6 Pro emulator (Android 13, API
 | Real-time TV state | **Verified** | App showed volume matching the TV audio stream and device info `R10G / MOKA / Android 14 / 6.9.906821247`. |
 | Volume up / Mute / Unmute | **Verified** | Presses in the app changed the TV's stream volume and mute state; app updated to match. |
 | D-pad, OK, Back, Home | **Verified** | TV focus moved with D-pad presses, OK activated the focused item, Back dismissed a chooser, Home returned to the launcher. |
-| Touchpad swipe | **Verified** | Swipe right moved TV focus from card 1 to card 2. |
+| Trackpad swipe | **Verified** | Swipe right moved TV focus from card 1 to card 2. |
 | Persistence & reconnect | **Verified** | Closing/relaunching the app kept the paired TV and reconnected to the live TV. |
 | ADB app list | **Verified** | Loaded 54 real launcher apps from the TV over port 5555 and launched apps from the list. |
 | One persistent ADB key + shared connection | **Verified on real TV** | After one approval with "Always allow from this computer", an app restart reconnected using the saved key (`BF:E8:C0:…`), `adbd` accepted the signature (`CNXN accepted, authPrompt=false`) with no TV dialog, and the app list reused the same socket (one connect for the whole process). |
 | Wi-Fi / Bluetooth shortcuts | **Verified** | Opened the TV's `NetworkActivity` and Bluetooth settings via ADB shell intents. |
-| Brightness rocker + percentages | **Verified on device** | One Brightness Up tap changed the TV's `screen_brightness` 128 → 219 and the readout 50% → 86%; Down returned it to 128 / 50%. Volume readout showed 19% after a Volume Up tap; `--` is shown until a real value is available. |
-| Music now-playing overlay + exact seek | **Verified on emulator + real TV media data** | Shows the real title/state; the white dot rests at 00:00 until a real duration exists, and SmartTube's duration/seek-bar bounds are read over ADB. No TV-screen backdrop or thumbnail is shown. |
+| Brightness rocker + percentages | **Verified on device** | One Brightness Up tap changed the TV's `screen_brightness` 149 → 255 and the readout 58% → 100%; Down returned it to 149 / 58%. Volume readout showed 7% from the TV's own state; `--` is shown until a real value is available. |
+| Music now-playing overlay + exact seek | **Verified on emulator + real TV media data** | Shows the real title/state (`Playing · SmartTube`, `5:33 / 17:55`); the white dot rests at 00:00 with "No duration" until a real duration exists, SmartTube's duration/seek-bar bounds are read over ADB, and dragging the dot moved the TV position and re-synced the phone. No TV-screen backdrop or thumbnail is shown. |
 | Volume/Brightness rocker haptics | **Verified on device** | Press-time send and haptic tick per step; volume changed on the real TV and each rocker step triggers a detent tick. |
 | Keyboard text entry | Implemented, not yet verified end-to-end on the test TV | Needs a focused TV text field; protocol frames match captured golden vectors and unit tests. |
 | Voice hold-to-talk | Implemented, not verified end-to-end on the test TV | Earlier `KEYCODE_SEARCH` probe did not trigger `remote_voice_begin` on the observed screen; app surfaces a timeout message. |
@@ -184,7 +183,7 @@ app/src/main/java/com/smarttvremote/app/
   connection/  ConnectionManager (lifecycle, reconnect, commands, voice, metrics), models,
                quality score, TvAppsManager, TvNowPlayingManager
   di/          AppContainer wiring
-  ui/          Compose screens (Home, Pairing, Remote/Touchpad/Music, Apps, Settings),
+  ui/          Compose screens (Home, Pairing, Remote/Trackpad/Music, Apps, Settings),
                keyboard dialog, Lucide stroke icons, ViewModel, theme
   MainActivity.kt / RemoteApp.kt
 app/src/test/  JVM unit tests (see above)
@@ -209,6 +208,6 @@ licenses/      SIL OFL 1.1 texts for the bundled Inter and Manrope fonts
 
 ## Credits
 
-- Protocol behaviour follows AOSP's `google-tv-pairing-protocol` and `remotemessage.proto` definitions and was cross-checked against real Acer R10G / Google TV traffic and the open-source `androidtv-remote` / Home Assistant Android TV Remote integration conventions.
+- Protocol behaviour follows AOSP's `google-tv-pairing-protocol` and `remotemessage.proto` definitions and was cross-checked against real MOKA R10G / Google TV traffic and the open-source `androidtv-remote` / Home Assistant Android TV Remote integration conventions.
 - Inter font by Rasmus Andersson, licensed under the SIL Open Font License 1.1 (`licenses/OFL-Inter.txt`).
 - Manrope font (legacy resource) by Mikhail Sharanda, licensed under the SIL Open Font License 1.1 (`licenses/OFL-Manrope.txt`).

@@ -128,8 +128,8 @@ fun AppsScreen(viewModel: AppViewModel) {
             ) {
                 if (connected == null) {
                     FeatureUnavailableCard(
-                        title = "Connect to a TV first",
-                        message = "Connect to your TV from the home screen or the remote, then come back here to see its apps and launch links.",
+                        title = "No TV connected",
+                        message = "Connect from the home screen first.",
                     )
                 } else {
                     SectionTitle(
@@ -197,16 +197,10 @@ fun AppsScreen(viewModel: AppViewModel) {
                     SectionTitle("Quick links", modifier = Modifier.padding(top = 8.dp))
                     if (!linkSupported) {
                         FeatureUnavailableCard(
-                            title = "App launching isn't offered by this TV",
-                            message = "This TV doesn't advertise app-link launching in its Remote Service capabilities. The app list above works over the debugging bridge and isn't affected.",
+                            title = "App launching not supported by this TV",
+                            message = "App list above still works.",
                         )
                     } else {
-                        Text(
-                            text = "Fallback shortcuts that ask the TV to open a link directly, without the debugging bridge. The TV decides how to handle each link and reports an error here if it can't.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
                         AppCategory.entries.forEach { category ->
                             val apps = AppCatalog.apps.filter { it.category == category }
                             if (apps.isNotEmpty()) {
@@ -231,12 +225,6 @@ fun AppsScreen(viewModel: AppViewModel) {
                             modifier = Modifier.padding(top = 8.dp),
                         )
                         GlassCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Paste a deep link, URL or package link. It is sent to the TV exactly as entered.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            SpacerHeight(10.dp)
                             OutlinedTextField(
                                 value = customLink,
                                 onValueChange = { customLink = it.take(512).filterNot { c -> c == '\n' || c == '\r' } },
@@ -399,18 +387,12 @@ private fun ApkInstallCard(state: ApkInstallState, onCancel: () -> Unit) {
 private fun TvAppsIntroCard(onLoad: () -> Unit) {
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "Show every app installed on your TV",
+            text = "Apps on TV",
             style = MaterialTheme.typography.titleMedium,
         )
-        SpacerHeight(6.dp)
+        SpacerHeight(4.dp)
         Text(
-            text = "Android TV's Remote Service doesn't let remotes list installed apps. This reads your TV's real launcher list through its developer debugging bridge (ADB, port 5555). Nothing is installed on the TV.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SpacerHeight(8.dp)
-        Text(
-            text = "On the TV: Settings → System → About → tap the build number 7 times, then enable Developer options → USB/Network debugging. The first time, tick \"Always allow from this computer\" and choose Allow on the TV.",
+            text = "ADB · port 5555",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -450,11 +432,7 @@ private fun TvAppsLoadingCard(waitingForApproval: Boolean, onCancel: () -> Unit)
                 )
                 SpacerHeight(2.dp)
                 Text(
-                    text = if (waitingForApproval) {
-                        "On the TV dialog, tick \"Always allow from this computer\" and choose Allow."
-                    } else {
-                        "Connecting to the TV's debugging bridge on port 5555."
-                    },
+                    text = if (waitingForApproval) "Allow debugging on the TV" else "Connecting on port 5555…",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -568,11 +546,6 @@ private fun TvAppsList(
                 )
             }
         }
-        Text(
-            text = "Tap an app to open it · Use the bin to uninstall · Install apps to sideload an APK",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-        )
     }
 }
 

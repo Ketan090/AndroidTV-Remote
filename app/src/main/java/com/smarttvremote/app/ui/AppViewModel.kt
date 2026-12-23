@@ -257,11 +257,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openActiveRemote() {
-        val id = activeDeviceId.value ?: devices.value.firstOrNull()?.id
-        if (id == null) {
-            show("Pair a TV first.", MessageTone.INFO)
-            return
-        }
+        val id = activeDeviceId.value ?: devices.value.firstOrNull()?.id ?: return
         openRemote(id)
     }
 
@@ -275,11 +271,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun pairAgainForActive() {
-        val device = activeDevice.value ?: devices.value.firstOrNull()
-        if (device == null) {
-            show("Pair a TV first.", MessageTone.INFO)
-            return
-        }
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
         startPairing(device.host, device.name, replaceDeviceId = device.id)
     }
 
@@ -288,11 +280,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ------------------------------------------------------------------
 
     fun startPairing(rawHost: String, suggestedName: String? = null, replaceDeviceId: String? = null) {
-        val host = normalizeHost(rawHost)
-        if (host == null) {
-            show("Enter the TV's IP address or host name.", MessageTone.ERROR)
-            return
-        }
+        val host = normalizeHost(rawHost) ?: return
         pairingJob?.cancel()
         pairingClient?.close()
         pairingClient = null
@@ -579,15 +567,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun keyUp(code: Int) = container.connection.keyUp(code)
 
     fun keyTap(code: Int) {
-        if (code == RemoteKeys.BRIGHTNESS_UP || code == RemoteKeys.BRIGHTNESS_DOWN) {
+        val isBrightness = code == RemoteKeys.BRIGHTNESS_UP || code == RemoteKeys.BRIGHTNESS_DOWN
+        if (isBrightness) {
+            val device = activeDevice.value ?: devices.value.firstOrNull()
             // The TV's Remote Service ignores brightness key codes; use the
-            // approved debugging bridge so the rocker really changes the panel.
-            if (container.brightness.step(up = code == RemoteKeys.BRIGHTNESS_UP)) return
+            // debugging bridge (triggering the one-time TV approval dialog if
+            // needed) and fall back to the remote-service key only if ADB fails.
+            if (device != null && connection.value is ConnectionState.Connected) {
+                val queued = container.brightness.step(
+                    device = device,
+                    up = code == RemoteKeys.BRIGHTNESS_UP,
+                    onWaitingForApproval = {},
+                    onFailed = {
+                        container.connection.keyTap(code)
+                        container.brightness.refresh()
+                    },
+                )
+                if (queued) return
+            }
         }
         container.connection.keyTap(code)
-        if (code == RemoteKeys.BRIGHTNESS_UP || code == RemoteKeys.BRIGHTNESS_DOWN ||
-            code == RemoteKeys.VOLUME_UP || code == RemoteKeys.VOLUME_DOWN
-        ) {
+        if (isBrightness || code == RemoteKeys.VOLUME_UP || code == RemoteKeys.VOLUME_DOWN) {
             container.brightness.refresh()
         }
     }
@@ -612,65 +612,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ------------------------------------------------------------------
 
     fun loadTvApps() {
-        val device = activeDevice.value ?: devices.value.firstOrNull()
-        if (device == null) {
-            show("Pair a TV first.", MessageTone.INFO)
-            return
-        }
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
         container.tvApps.load(device)
     }
 
     fun cancelTvAppsLoad() = container.tvApps.cancelLoad()
 
     fun launchTvApp(app: TvApp) {
-        val device = activeDevice.value ?: devices.value.firstOrNull()
-        if (device == null) {
-            show("Pair a TV first.", MessageTone.INFO)
-            return
-        }
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
         container.tvApps.launch(
             device = device,
             app = app,
-            onWaitingForApproval = {
-                show("Approve debugging on the TV to open ${app.label}.", MessageTone.INFO)
-            },
+            onWaitingForApproval = {},
         ) { ok, message ->
-            show(message, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
+            if (!ok) show(message, MessageTone.ERROR)
         }
     }
 
     fun openTvSettings(target: TvSettingsTarget) {
-        val device = activeDevice.value ?: devices.value.firstOrNull()
-        if (device == null) {
-            show("Pair a TV first.", MessageTone.INFO)
-            return
-        }
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
         container.tvApps.openSettings(
             device = device,
             target = target,
-            onWaitingForApproval = {
-                show("Approve the debugging prompt on the TV to open ${target.label} settings.", MessageTone.INFO)
-            },
+            onWaitingForApproval = {},
             onResult = { ok, message ->
-                show(message, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
+                if (!ok) show(message, MessageTone.ERROR)
             },
         )
     }
 
     fun installApkOnTv(uri: Uri) {
-        val device = activeDevice.value ?: devices.value.firstOrNull()
-        if (device == null) {
-            show("Pair a TV first.", MessageTone.INFO)
-            return
-        }
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
         container.tvApps.installApk(
             device = device,
             uri = uri,
-            onWaitingForApproval = {
-                show("Approve the debugging prompt on the TV to install the APK.", MessageTone.INFO)
-            },
+            onWaitingForApproval = {},
             onResult = { ok, message ->
-                show(message, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
+                if (!ok) show(message, MessageTone.ERROR)
             },
         )
     }
@@ -678,19 +656,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelTvApkInstall() = container.tvApps.cancelInstall()
 
     fun uninstallTvApp(app: TvApp) {
-        val device = activeDevice.value ?: devices.value.firstOrNull()
-        if (device == null) {
-            show("Pair a TV first.", MessageTone.INFO)
-            return
-        }
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
         container.tvApps.uninstall(
             device = device,
             app = app,
-            onWaitingForApproval = {
-                show("Approve the debugging prompt on the TV to uninstall ${app.label}.", MessageTone.INFO)
-            },
+            onWaitingForApproval = {},
             onResult = { ok, message ->
-                show(message, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
+                if (!ok) show(message, MessageTone.ERROR)
             },
         )
     }
@@ -719,25 +691,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun launchShortcut(packageName: String) {
-        val device = activeDevice.value ?: devices.value.firstOrNull()
-        if (device == null) {
-            show("Pair a TV first.", MessageTone.INFO)
-            return
-        }
-        if (!AppShortcuts.isValidPackage(packageName)) {
-            show("That app shortcut isn't a valid package name.", MessageTone.ERROR)
-            return
-        }
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        if (!AppShortcuts.isValidPackage(packageName)) return
         val label = TvAppLabels.labelFor(packageName)
         container.tvApps.launchPackage(
             device = device,
             packageName = packageName,
             label = label,
-            onWaitingForApproval = {
-                show("Approve debugging on the TV to open $label.", MessageTone.INFO)
-            },
+            onWaitingForApproval = {},
             onResult = { ok, message ->
-                show(message, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
+                if (!ok) show(message, MessageTone.ERROR)
             },
         )
     }
@@ -765,11 +728,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connectNowPlaying() {
-        val device = activeDevice.value ?: devices.value.firstOrNull()
-        if (device == null) {
-            show("Pair a TV first.", MessageTone.INFO)
-            return
-        }
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
         nowPlayingWanted = true
         container.nowPlaying.connect(device)
     }

@@ -16,14 +16,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Reads the TV panel's real brightness percentage over the shared debugging
+ * Controls and reads the TV panel's real brightness over the shared debugging
  * bridge while the remote is connected.
  *
- * The Remote Service v2 protocol only pushes volume state, never brightness.
- * Brightness keys still work over the remote service; to *display* the level
- * honestly this manager reads Android's own `screen_brightness` setting. When
- * debugging hasn't been approved (or the TV doesn't answer), the percentage
- * stays null and the UI shows no made-up value.
+ * The Remote Service v2 protocol pushes volume state but never brightness, and
+ * the test TV ignores brightness key codes sent through the Remote Service.
+ * Real panel changes therefore go over the approved ADB bridge
+ * (`input keyevent KEYCODE_BRIGHTNESS_UP/DOWN`); the readout comes from
+ * Android's own `screen_brightness` setting. When debugging hasn't been
+ * approved (or the TV doesn't answer), the percentage stays null and the UI
+ * shows `--` rather than making up a value.
  */
 class TvBrightnessManager(
     private val session: AdbConnectionManager,
@@ -43,35 +45,24 @@ class TvBrightnessManager(
     @Volatile
     private var device: PairedDevice? = null
 
-    private val steps = Channel<Boolean>(Channel.UNLIMITED)
+    private data class Step(
+        val device: PairedDevice,
+        val up: Boolean,
+        val onWaitingForApproval: () -> Unit,
+        val onFailed: () -> Unit,
+    )
+
+    private val steps = Channel<Step>(Channel.UNLIMITED)
 
     /** Starts refreshing brightness for [device]; call only when ADB is approved. */
     fun watch(device: PairedDevice) {
         if (pollJob?.isActive == true && this.device?.id == device.id) return
-        stop()
-        this.device = device
-        stepJob = scope.launch {
-            for (up in steps) {
-                val current = this@TvBrightnessManager.device ?: continue
-                try {
-                    session.withClient(
-                        device = current,
-                        timeoutMs = AdbClient.AUTH_TIMEOUT_MS,
-                        onAuthPrompt = {},
-                    ) { client ->
-                        client.shell(
-                            if (up) BRIGHTNESS_UP_CMD else BRIGHTNESS_DOWN_CMD,
-                            timeoutMs = STEP_TIMEOUT_MS,
-                        )
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Polling below will retry and report the real value.
-                }
-                refreshOnce(current)
-            }
+        if (this.device?.id != device.id) {
+            _percent.value = null
+            _volumePercent.value = null
         }
+        this.device = device
+        pollJob?.cancel()
         pollJob = scope.launch {
             while (isActive) {
                 val ok = refreshOnce(device)
@@ -81,14 +72,56 @@ class TvBrightnessManager(
     }
 
     /**
-     * Sends a real brightness key over the debugging bridge. The TV's Remote
-     * Service ignores brightness key codes on the test TV, so ADB is the only
-     * path that actually changes the panel. Returns false when ADB isn't
-     * available so the caller can fall back to the remote service key.
+     * Queues a real brightness key over the debugging bridge. Works even before
+     * [watch] was started (for example the first tap on a TV that hasn't been
+     * approved yet); [onWaitingForApproval] fires if the TV shows its debugging
+     * dialog. If ADB is unreachable or rejected, [onFailed] is invoked so the
+     * caller can retry through the remote service key.
+     *
+     * Returns false when the queue rejects the step.
      */
-    fun step(up: Boolean): Boolean {
-        if (device == null) return false
-        return steps.trySend(up).isSuccess
+    fun step(
+        device: PairedDevice,
+        up: Boolean,
+        onWaitingForApproval: () -> Unit = {},
+        onFailed: () -> Unit = {},
+    ): Boolean {
+        ensureStepConsumer()
+        return steps.trySend(Step(device, up, onWaitingForApproval, onFailed)).isSuccess
+    }
+
+    private fun ensureStepConsumer() {
+        if (stepJob?.isActive == true) return
+        stepJob = scope.launch {
+            for (item in steps) {
+                var sent = false
+                try {
+                    session.withClient(
+                        device = item.device,
+                        timeoutMs = AdbClient.AUTH_TIMEOUT_MS,
+                        onAuthPrompt = item.onWaitingForApproval,
+                    ) { client ->
+                        client.shell(
+                            if (item.up) BRIGHTNESS_UP_CMD else BRIGHTNESS_DOWN_CMD,
+                            timeoutMs = STEP_TIMEOUT_MS,
+                        )
+                    }
+                    sent = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    sent = false
+                }
+                if (sent) {
+                    // The TV applies brightness asynchronously; read twice so
+                    // the percentage matches the new panel level.
+                    delay(300)
+                    refreshOnce(item.device)
+                } else {
+                    item.onFailed()
+                }
+            }
+        }
     }
 
     /** Re-reads shortly after a brightness key press (the TV applies it async). */

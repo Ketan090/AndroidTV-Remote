@@ -55,7 +55,6 @@ import com.smarttvremote.app.data.PairedDevice
 import com.smarttvremote.app.data.RemoteLayout
 import com.smarttvremote.app.data.ThemeMode
 import com.smarttvremote.app.protocol.RemoteFeatures
-import com.smarttvremote.app.ui.components.FeatureUnavailableCard
 import com.smarttvremote.app.ui.components.GlassCard
 import com.smarttvremote.app.ui.components.PillTone
 import com.smarttvremote.app.ui.components.RemoteBackground
@@ -106,16 +105,11 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 if (connected == null) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Text("No TV connected", style = MaterialTheme.typography.titleMedium)
-                        SpacerHeight(4.dp)
-                        Text(
-                            text = "Connect to a TV to see link quality, handshake timing and the capabilities it reports.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 } else {
                     ConnectionDetailsCard(
                         connected = connected,
+                        device = devices.firstOrNull { it.id == connected.deviceId },
                         metrics = metrics,
                         uptimeText = rememberUptime(connected.connectedAt),
                     )
@@ -149,7 +143,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         if (missing.isNotEmpty()) {
                             SpacerHeight(10.dp)
                             Text(
-                                text = "Not offered by this TV: ${missing.joinToString(", ")}. Those controls tell you so instead of pretending to work.",
+                                text = "Unavailable: ${missing.joinToString(", ")}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -157,7 +151,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         tvState.currentAppLabel?.let { label ->
                             SpacerHeight(10.dp)
                             Text(
-                                text = "Last focused app reported by TV: $label",
+                                text = "Last app: $label",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -178,11 +172,6 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     selected = settings.themeMode,
                     onSelect = viewModel::setTheme,
                 )
-                Text(
-                    text = "System follows your phone's light or dark setting. Material uses the clean Material palette from the reference design, in light and dark.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 SpacerHeight(4.dp)
                 Text(
                     text = "Remote arrangement",
@@ -198,17 +187,11 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     selected = settings.remoteLayout,
                     onSelect = viewModel::setRemoteLayout,
                 )
-                Text(
-                    text = "Exact places volume to the left of the D-pad and brightness to the right, like the reference layout. Standard keeps the D-pad first with both rockers on its right.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
 
                 SectionTitle("Control", modifier = Modifier.padding(top = 6.dp))
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     SettingSwitchRow(
                         title = "Haptics",
-                        description = "A light tick when a remote button is pressed.",
                         checked = settings.hapticsEnabled,
                         onCheckedChange = viewModel::setHaptics,
                     )
@@ -218,7 +201,6 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     )
                     SettingSwitchRow(
                         title = "Auto-reconnect",
-                        description = "If the TV drops the link while the app is open, retry briefly with backoff.",
                         checked = settings.autoReconnect,
                         onCheckedChange = viewModel::setAutoReconnect,
                     )
@@ -228,7 +210,6 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     )
                     SettingSwitchRow(
                         title = "Show other devices",
-                        description = "List Chromecast and legacy-remote devices on Wi-Fi too, clearly marked as unsupported.",
                         checked = settings.showOtherDevices,
                         onCheckedChange = viewModel::setShowOtherDevices,
                     )
@@ -238,7 +219,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 if (devices.isEmpty()) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "No TVs paired yet. Pairing happens from the home screen.",
+                            text = "No TVs paired",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -259,42 +240,27 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     }
                 }
 
-                SectionTitle("Privacy & security", modifier = Modifier.padding(top = 6.dp))
+                SectionTitle("Security", modifier = Modifier.padding(top = 6.dp))
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     PrivacyRow(
                         icon = Lucide.Smartphone,
-                        title = "Keys stay on this phone",
-                        body = "Each paired TV gets its own RSA-2048 client key and certificate, generated on this device. The private key is sealed with an AES-256-GCM key held by Android Keystore and stored in app-private storage.",
+                        title = "RSA-2048 keys",
+                        body = "Generated on this phone · sealed with Android Keystore",
                     )
                     SpacerHeight(12.dp)
                     PrivacyRow(
                         icon = Lucide.Lock,
                         title = "Pinned TV certificates",
-                        body = "After pairing, the TV's certificate fingerprint is pinned for every control connection. If it changes, the app refuses to connect rather than trusting a different device.",
+                        body = "SHA-256 fingerprint checked on every connection",
                     )
                     SpacerHeight(12.dp)
                     PrivacyRow(
                         icon = Lucide.Tv,
-                        title = "No cloud, accounts or ads",
-                        body = "There is no backend, analytics or advertising SDK. Network traffic goes only to TVs on your local network over mutually authenticated TLS (ports 6467 and 6466). The microphone is opened only while you hold the voice button.",
+                        title = "Local only",
+                        body = "No cloud, accounts or ads",
                     )
                 }
 
-                SectionTitle("How it works & limits", modifier = Modifier.padding(top = 6.dp))
-                FeatureUnavailableCard(
-                    title = "Measured quality, not a ping",
-                    message = "Real Android TVs reject client-initiated ping requests, so link quality is scored from the measured TLS + protocol handshake time, reconnects and observed failures. Server keep-alive pings are answered and counted.",
-                )
-                SpacerHeight(10.dp)
-                FeatureUnavailableCard(
-                    title = "Not offered by the Remote Service",
-                    message = "Waking a TV that is fully off, listing installed apps, now-playing info or screenshots, casting/mirroring, and QR pairing for third-party remotes are not available to phone clients. Voice search and text entry depend on TV firmware and the active screen.",
-                )
-                SpacerHeight(10.dp)
-                FeatureUnavailableCard(
-                    title = "Fonts & licenses",
-                    message = "Uses the Manrope typeface under the SIL Open Font License 1.1. Protocol details follow the Android TV Remote Service v2 wire protocol used by AOSP pairing and remote-message definitions.",
-                )
                 SpacerHeight(6.dp)
                 Text(
                     text = "Smart TV Remote ${BuildConfig.VERSION_NAME}",
@@ -315,8 +281,8 @@ fun SettingsScreen(viewModel: AppViewModel) {
             title = { Text("Forget ${device.name}?") },
             text = {
                 Text(
-                    "Its pairing keys and certificate pin are deleted from this phone. You'll need the code shown on the TV to pair it again." +
-                        if (connected?.deviceId == device.id) " The active remote connection will end." else "",
+                    "Deletes this TV's keys and certificate pin from this phone." +
+                        if (connected?.deviceId == device.id) " The active connection will end." else "",
                 )
             },
             confirmButton = {
@@ -341,9 +307,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
             shape = RoundedCornerShape(24.dp),
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Forget all TVs?") },
-            text = {
-                Text("Every saved TV, pairing key and certificate pin on this phone will be removed. The TVs will need to be paired again.")
-            },
+            text = { Text("Deletes every saved TV, key and certificate pin from this phone.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -400,7 +364,7 @@ private fun AdbBridgeCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "ADB (app list, shortcuts, now-playing)",
+                text = "ADB debugging",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
@@ -411,14 +375,10 @@ private fun AdbBridgeCard(
         Text(
             text = when (state) {
                 is AdbLinkState.Failed -> state.message
-                is AdbLinkState.WaitingForApproval ->
-                    "Tick \"Always allow from this computer\" and choose Allow on the TV. This is only needed once per phone."
-                is AdbLinkState.Connected ->
-                    "Connected to ${state.host}. One shared connection is reused for every ADB command, and the same key is sent after reconnects, so the TV doesn't ask again."
-                is AdbLinkState.Reconnecting ->
-                    "The connection dropped and is being restored with the saved key."
-                else ->
-                    "Optional. Used only for the app list, Wi-Fi/Bluetooth shortcuts and now-playing. The phone keeps one persistent ADB key, so each TV authorizes it once."
+                is AdbLinkState.WaitingForApproval -> "Allow debugging on the TV"
+                is AdbLinkState.Connected -> "Connected to ${state.host}"
+                is AdbLinkState.Reconnecting -> "Reconnecting…"
+                else -> "Not connected"
             },
             style = MaterialTheme.typography.bodySmall,
             color = if (state is AdbLinkState.Failed) scheme.error else scheme.onSurfaceVariant,
@@ -426,7 +386,7 @@ private fun AdbBridgeCard(
         if (fingerprint != null) {
             SpacerHeight(8.dp)
             Text(
-                text = "ADB key MD5 (shown on the TV when it asks)",
+                text = "ADB key MD5",
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -461,6 +421,7 @@ private fun AdbBridgeCard(
 @Composable
 private fun ConnectionDetailsCard(
     connected: ConnectionState.Connected,
+    device: PairedDevice?,
     metrics: com.smarttvremote.app.connection.ConnectionMetrics,
     uptimeText: String,
 ) {
@@ -490,13 +451,28 @@ private fun ConnectionDetailsCard(
         SpacerHeight(12.dp)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         SpacerHeight(10.dp)
+        device?.let { MetricRow("IP address", it.host) }
         MetricRow("Link quality", grade.label)
         MetricRow("Handshake time", "${connected.handshakeMs} ms")
         MetricRow("Connected for", uptimeText)
-        MetricRow("Server keep-alive pings answered", metrics.serverPings.toString())
-        MetricRow("Commands sent", metrics.sentCommands.toString())
-        MetricRow("Reconnects this session", metrics.reconnects.toString())
-        MetricRow("Recorded connection failures", metrics.failures.toString())
+        device?.pinSha256?.takeIf { it.isNotBlank() }?.let { pin ->
+            SpacerHeight(8.dp)
+            Text(
+                text = "TV certificate SHA-256",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = pin,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    letterSpacing = 0.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         val info = connected.deviceInfo
         val details = buildList {
             if (info.model.isNotBlank()) add("Model ${info.model}")
@@ -567,7 +543,6 @@ private fun FeatureChips(labels: List<String>, tone: PillTone) {
 @Composable
 private fun SettingSwitchRow(
     title: String,
-    description: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -581,11 +556,6 @@ private fun SettingSwitchRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
         Switch(
             checked = checked,
