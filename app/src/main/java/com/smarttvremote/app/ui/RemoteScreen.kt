@@ -173,8 +173,10 @@ import com.smarttvremote.app.ui.components.rememberHaptics
 import com.smarttvremote.app.ui.components.rememberRockerTick
 import com.smarttvremote.app.ui.icons.Lucide
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -423,6 +425,9 @@ fun RemoteScreen(viewModel: AppViewModel) {
                     tvViewerOpen = false
                     viewModel.stopTvScreen()
                     viewModel.openSettings()
+                },
+                onMessage = { text, ok ->
+                    viewModel.show(text, if (ok) MessageTone.SUCCESS else MessageTone.ERROR)
                 },
             )
         }
@@ -2137,6 +2142,7 @@ private fun TvScreenViewerOverlay(
     onRetry: () -> Unit,
     onKey: (Int) -> Unit,
     onOpenSettings: () -> Unit,
+    onMessage: (String, Boolean) -> Unit,
 ) {
         var fit by remember { mutableStateOf(true) }
         var rotation by remember { mutableIntStateOf(0) }
@@ -2152,6 +2158,24 @@ private fun TvScreenViewerOverlay(
             onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
         }
         val tick = rememberHaptics(haptics)
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val liveFrame = (state as? TvScreenState.Live)?.frame
+        val shownFrame = remember(liveFrame, rotation) {
+            when {
+                liveFrame == null -> null
+                rotation == 0 -> liveFrame
+                else -> Bitmap.createBitmap(
+                    liveFrame,
+                    0,
+                    0,
+                    liveFrame.width,
+                    liveFrame.height,
+                    Matrix().apply { postRotate(rotation.toFloat()) },
+                    true,
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -2184,7 +2208,8 @@ private fun TvScreenViewerOverlay(
                                     if (horizontal) {
                                         if (dx > 0) RemoteKeys.DPAD_RIGHT else RemoteKeys.DPAD_LEFT
                                     } else {
-                                        if (dy > 0) RemoteKeys.DPAD_DOWN else RemoteKeys.DPAD_UP
+                                        // Inverted vertical touch control: drag down = Up, drag up = Down.
+                                        if (dy > 0) RemoteKeys.DPAD_UP else RemoteKeys.DPAD_DOWN
                                     },
                                 )
                                 tick()
@@ -2213,28 +2238,14 @@ private fun TvScreenViewerOverlay(
         ) {
             when (state) {
                 is TvScreenState.Live -> {
-                    val frame = state.frame
-                    val shown = remember(frame, rotation) {
-                        if (rotation == 0) {
-                            frame
-                        } else {
-                            Bitmap.createBitmap(
-                                frame,
-                                0,
-                                0,
-                                frame.width,
-                                frame.height,
-                                Matrix().apply { postRotate(rotation.toFloat()) },
-                                true,
-                            )
-                        }
+                    if (shownFrame != null) {
+                        Image(
+                            bitmap = shownFrame.asImageBitmap(),
+                            contentDescription = "Live TV screen",
+                            contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
-                    Image(
-                        bitmap = shown.asImageBitmap(),
-                        contentDescription = "Live TV screen",
-                        contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
                 }
                 TvScreenState.Starting -> Text(
                     text = "Connecting to the TV…",
@@ -2310,6 +2321,29 @@ private fun TvScreenViewerOverlay(
                             contentDescription = "Play or pause",
                             haptics = haptics,
                         ) { onKey(RemoteKeys.MEDIA_PLAY_PAUSE) }
+                        ViewerRoundKey(
+                            icon = Lucide.Camera,
+                            contentDescription = "Save screenshot",
+                            haptics = haptics,
+                        ) {
+                            val frame = shownFrame
+                            if (frame == null) {
+                                onMessage("No TV screen frame to save yet.", false)
+                            } else {
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        ScreenshotStore.save(context, frame)
+                                    }
+                                    result.onSuccess { onMessage(it, true) }
+                                        .onFailure {
+                                            onMessage(
+                                                "Couldn't save the screenshot: ${it.message ?: "unknown error"}.",
+                                                false,
+                                            )
+                                        }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -3183,13 +3217,14 @@ private fun TouchpadTab(viewModel: AppViewModel, haptics: Boolean) {
                                     accY = 0f
                                     lastDirection = if (right) "→ right" else "← left"
                                 } else {
-                                    val down = accY > 0f
+                                    // Inverted vertical touch control: drag down = Up, drag up = Down.
+                                    val up = accY > 0f
                                     viewModel.keyTap(
-                                        if (down) RemoteKeys.DPAD_DOWN else RemoteKeys.DPAD_UP,
+                                        if (up) RemoteKeys.DPAD_UP else RemoteKeys.DPAD_DOWN,
                                     )
                                     accX = 0f
                                     accY = 0f
-                                    lastDirection = if (down) "↓ down" else "↑ up"
+                                    lastDirection = if (up) "↑ up" else "↓ down"
                                 }
                                 lastSentAt = now
                             }

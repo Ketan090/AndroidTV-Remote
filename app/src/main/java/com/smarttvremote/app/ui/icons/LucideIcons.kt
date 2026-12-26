@@ -40,6 +40,12 @@ private fun icon(name: String, filled: Boolean, paths: Array<out String>): Image
     }.build()
 
 object Lucide {
+    val Camera = strokeIcon(
+        "camera",
+        "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z",
+        "M12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    )
+
     val ArrowLeft = strokeIcon("arrow-left", "M19 12H5", "m12 19-7-7 7-7")
     val ArrowRight = strokeIcon("arrow-right", "M5 12h14", "m12 5 7 7-7 7")
     val ArrowUp = strokeIcon("arrow-up", "m5 12 7-7 7 7", "M12 19V5")
