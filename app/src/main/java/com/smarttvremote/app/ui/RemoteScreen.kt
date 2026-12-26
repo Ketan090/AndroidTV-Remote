@@ -180,6 +180,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlin.math.sin
 
 private enum class RemoteMode(val label: String) {
@@ -2158,28 +2159,54 @@ private fun TvScreenViewerOverlay(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        var total = Offset.Zero
+                        val stepPx = 44.dp.toPx()
+                        var anchor = down.position
+                        var lastPosition = down.position
+                        var lastSentAt = 0L
                         var consumed = false
+                        var sentDirection = false
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed) consumed = true
-                            total = change.position - down.position
+                            if (change.isConsumed) {
+                                consumed = true
+                                break
+                            }
+                            lastPosition = change.position
                             if (!change.pressed) break
+                            val dx = change.position.x - anchor.x
+                            val dy = change.position.y - anchor.y
+                            if ((abs(dx) >= stepPx || abs(dy) >= stepPx) &&
+                                SystemClock.uptimeMillis() - lastSentAt >= 55L
+                            ) {
+                                val horizontal = abs(dx) >= abs(dy)
+                                onKey(
+                                    if (horizontal) {
+                                        if (dx > 0) RemoteKeys.DPAD_RIGHT else RemoteKeys.DPAD_LEFT
+                                    } else {
+                                        if (dy > 0) RemoteKeys.DPAD_DOWN else RemoteKeys.DPAD_UP
+                                    },
+                                )
+                                tick()
+                                sentDirection = true
+                                lastSentAt = SystemClock.uptimeMillis()
+                                // Step the anchor forward by one threshold in the
+                                // direction of travel so dragging keeps scrolling
+                                // without waiting for the finger to lift.
+                                anchor = if (horizontal) {
+                                    Offset(anchor.x + sign(dx) * stepPx, change.position.y)
+                                } else {
+                                    Offset(change.position.x, anchor.y + sign(dy) * stepPx)
+                                }
+                            }
                         }
                         // Let the buttons handle their own taps.
                         if (consumed) return@awaitEachGesture
-                        tick()
-                        val threshold = 60.dp.toPx()
-                        when {
-                            abs(total.x) < threshold && abs(total.y) < threshold ->
-                                onKey(RemoteKeys.DPAD_CENTER)
-                            abs(total.x) > abs(total.y) ->
-                                onKey(
-                                    if (total.x > 0) RemoteKeys.DPAD_RIGHT else RemoteKeys.DPAD_LEFT,
-                                )
-                            else ->
-                                onKey(if (total.y > 0) RemoteKeys.DPAD_DOWN else RemoteKeys.DPAD_UP)
+                        val dx = lastPosition.x - down.position.x
+                        val dy = lastPosition.y - down.position.y
+                        if (!sentDirection && abs(dx) < stepPx && abs(dy) < stepPx) {
+                            tick()
+                            onKey(RemoteKeys.DPAD_CENTER)
                         }
                     }
                 },

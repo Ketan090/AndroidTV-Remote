@@ -128,7 +128,7 @@ own claims.
   beside the Power button and can be reassigned to any installed TV app.
 - Quick actions use 2 × 3 soft light-grey rounded tiles with a centred icon and
   label, matching the supplied reference arrangement.
-- New adaptive launcher icon: black Wi-Fi-arc / segmented-ring glyph on a white
-  rounded square, built from the supplied logo artwork.
+- Adaptive launcher icon: white TV-and-remote with Wi-Fi arcs on the dark
+  rounded square, built from the supplied artwork.
 - Music overlay controls stay visible at all times; touch and D-pad/keyboard
   focus are supported.
