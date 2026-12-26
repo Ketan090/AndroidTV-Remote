@@ -86,7 +86,12 @@ fun HomeScreen(viewModel: AppViewModel) {
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item { HomeHeader(onSettings = viewModel::openSettings) }
+            item {
+                HomeHeader(
+                    onIrRemote = viewModel::openIrRemote,
+                    onSettings = viewModel::openSettings,
+                )
+            }
 
             if (connected != null) {
                 item {
@@ -244,7 +249,10 @@ fun HomeScreen(viewModel: AppViewModel) {
 }
 
 @Composable
-private fun HomeHeader(onSettings: () -> Unit) {
+private fun HomeHeader(
+    onIrRemote: () -> Unit,
+    onSettings: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -263,6 +271,10 @@ private fun HomeHeader(onSettings: () -> Unit) {
                 color = MaterialTheme.colorScheme.onBackground,
             )
         }
+        IconSurfaceButton(onClick = onIrRemote) {
+            Icon(Lucide.RadioTower, contentDescription = "IR Remote")
+        }
+        Spacer(Modifier.width(10.dp))
         IconSurfaceButton(onClick = onSettings) {
             Icon(Lucide.Settings, contentDescription = "Settings")
         }

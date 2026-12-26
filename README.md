@@ -56,6 +56,11 @@ Nothing is installed on the TV, there is no cloud, no account, no analytics and 
   - When there is no real session, or the TV hasn't approved debugging, the overlay says so and shows nothing invented. Nothing is polled when the Media tab is closed or the app is in the background.
   - **TV screen** opens an immersive full-screen live view of the TV: the real frame fills the screen, with a D-pad cluster (Up/Left/OK/Right/Down), display tools (fit/fill, rotate, TV mute, play/pause, picture save) and Settings/Home/Back/Close, all hideable from a chevron handle so only the picture remains. The picture itself is a touch surface: tap = OK, and dragging/swiping scrolls through repeated D-pad steps as the finger moves (no waiting for lift; vertical drags are inverted: drag down = Up, drag up = Down). The camera button saves the current real TV frame as a PNG to Pictures/Smart TV Remote (MediaStore, no storage permission; the app's Pictures folder on Android 8–9). Each frame is a real `screencap` read over the debugging bridge, captured continuously (a frame every ~1 s, scaled to 960 px) with the now-playing poll paused so the bridge is free for the lowest latency. Protected video surfaces and some inputs (for example HDMI) cannot be captured by the TV, so the view can show black or an honest error instead of a fake image.
   - **Cast phone** opens the phone's own screen-cast picker (`android.settings.CAST_SETTINGS`) so the system can mirror this phone to the TV; the app itself never pretends to cast.
+- **IR Remote (Tata Play / Tata Sky HD)**
+  - An **IR Remote** button sits directly beside the **Settings** button in the Home header and beside Settings on the Remote top bar.
+  - Sends the real **Tata Play / Tata Sky HD** RC6 mode 6A code set at **38 kHz** (half-bit T = 444 µs, 25-bit frame, fixed trailer `0`) straight through the phone's own IR LED using Android's `ConsumerIrManager`. No network, account, cloud service or TV-side install is involved.
+  - Keys: Power, Mute, Volume ±, Channel ±, D-pad, OK, Back, Home, Guide, Info, Help, Favourite, On Demand, TV, Settings, Apps, Plan, Rewind, Play/Pause, Forward, Record, Red/Green/Yellow/Blue and digits 0–9. The IR screen shows the last key that was actually transmitted together with its function code.
+  - Encoder verified against the public Tata Sky LIRC code table and raw waveform captures of a real Tata Sky HD remote (power, guide, volume, D-pad and select patterns match to the half-bit). If Android reports no IR emitter (for example on an emulator or a phone without an IR blaster), the screen says so honestly and offers no fake controls. Not yet exercised on a physical Redmi Note 11S + Tata Play HD box.
 - **Apps & TV settings (opt-in ADB over Wi-Fi)**
   - Android TV's Remote Service has no installed-app list, APK install or settings-launch message. With developer debugging enabled on the TV (port 5555), the app can read the TV's real launcher list, start apps, install APKs, uninstall apps, and open the TV's **Wi-Fi** and **Bluetooth** settings panels directly.
   - **Install apps:** an **Install apps** pill sits at the top-right of the Apps screen. Pick an `.apk` with the system file picker; the app copies it into private cache, pushes it in 64 KB chunks with the ADB sync v1 protocol to `/data/local/tmp/stvr_install_<ts>.apk`, runs `pm install -r`, reports real progress/stage and the TV's own result/error message, then removes the temporary file and refreshes the app list. TV-side approval prompts are awaited, and cancelling is guarded so a pending install doesn't restart itself.
@@ -121,6 +126,8 @@ Test setup: the debug APK installed on a **Pixel 6 Pro emulator (Android 13, API
 | Power key | Implemented, not exercised | Deliberately not pressed during verification to avoid powering off the test TV; wire format covered by unit tests. |
 | mDNS discovery | Implemented, not verified against the real TV | The emulator's NAT does not carry mDNS to the LAN; the app's subnet scan ran and reported `10.0.2.0/24` with no TV. Manual IP was used for the real pairing. |
 | Subnet scan | Verified on emulator network | Scanned `10.0.2.0/24` on port 6467 and reported the honest "nothing answered" result. |
+| Cast phone | **Verified on emulator** | Opens the phone's own system cast picker; the app never fakes casting. |
+| IR Remote (Tata Play / Tata Sky HD) | Encoder verified; real IR hardware not yet tested | UI, header button and honest no-emitter fallback verified on the emulator. Waveforms match public Tata Sky LIRC values and raw Tata Sky HD remote captures (unit tests); a real emission on a Redmi Note 11S + Tata Play HD box still has to be tested. |
 | Themes, Settings, Apps screens | Verified on emulator | Light/dark/system switch, switches, paired-TV management, diagnostics and capabilities cards render and work. |
 
 Unsupported or limited (and surfaced honestly in the UI/Settings):
@@ -144,7 +151,7 @@ Requirements:
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
 .\gradlew.bat :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-.\gradlew.bat :app:testDebugUnitTest    # 101 JVM unit tests
+.\gradlew.bat :app:testDebugUnitTest    # 126 JVM unit tests
 .\gradlew.bat :app:assembleRelease      # app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
@@ -161,7 +168,7 @@ adb install -r dist/smart-tv-remote-debug.apk
 
 ## Tests
 
-`.\gradlew.bat :app:testDebugUnitTest` runs 101 JVM tests (12 suites):
+`.\gradlew.bat :app:testDebugUnitTest` runs 126 JVM tests (16 suites):
 
 - **Wire codec** (`ProtoWireTest`): varints across boundaries, canonical field encodings, unknown fields (fixed32/fixed64), malformed/truncated payload rejection, framing.
 - **Protocol golden vectors** (`ProtocolVectorsTest`): pairing request/options/configuration/secret frames, pairing hash vector (including check-byte validation), remote configure/set-active/ping/key/text/app-link/voice frames captured from a real TV, and decoding of real TV messages (configure, set-active, start, ping, volume level, IME key inject, IME show/batch edit, voice begin, remote error, unknown fields).
@@ -173,6 +180,7 @@ adb install -r dist/smart-tv-remote-debug.apk
 - **Persistence & catalog** (`DeviceJsonTest`, `AppCatalogTest`): JSON round-trip, corrupt/missing field handling, list cap, theme wire values, catalog completeness and link formats.
 - **TV apps & now-playing parsers** (`TvAppsTest`, `TvNowPlayingTest`): launcher query parsing, label heuristics, media-session dump parsing (VLC/SmartTube samples, playing/paused/stopped, multi-session preference, missing duration, unicode/commas in titles).
 - **Quality score** (`QualityScoreTest`): handshake thresholds, reconnect/failure penalties, caps, grade labels.
+- **Tata Play IR** (`TataPlayRc6Test`): all 40 keys' function codes, RC6 mode 6A 25-bit frame layout, LIRC wire-value inversion, waveform round-trip for every key, trailing idle gap, and exact half-bit matches against raw Tata Sky HD remote captures.
 
 ## Project structure
 
@@ -187,9 +195,11 @@ app/src/main/java/com/smarttvremote/app/
                + TV app/now-playing parsers
   connection/  ConnectionManager (lifecycle, reconnect, commands, voice, metrics), models,
                quality score, TvAppsManager, TvNowPlayingManager
+  ir/          Tata Play / Tata Sky HD RC6 encoder, key codes, ConsumerIrManager
+               transmitter and local IR remote controller
   di/          AppContainer wiring
-  ui/          Compose screens (Home, Pairing, Remote/Trackpad/Media, Apps, Settings),
-               keyboard dialog, Lucide stroke icons, ViewModel, theme
+  ui/          Compose screens (Home, Pairing, Remote/Trackpad/Media, IR remote,
+               Apps, Settings), keyboard dialog, Lucide stroke icons, ViewModel, theme
   MainActivity.kt / RemoteApp.kt
 app/src/test/  JVM unit tests (see above)
 docs/          Protocol notes, feature-support matrix, screenshots
@@ -209,6 +219,7 @@ licenses/      SIL OFL 1.1 texts for the bundled Inter and Manrope fonts
 - Transport: TLS 1.2/1.3 with the client certificate; hostname verification is disabled because Android TV presents a self-signed certificate without a matching hostname, and pinning replaces it.
 - Network: local network only; no cleartext traffic (`usesCleartextTraffic=false`), no analytics, no ads, no accounts, backup disabled.
 - Microphone: opened only while the hold-to-talk button is pressed and immediately released.
+- IR blaster: `TRANSMIT_IR` is a normal install-time permission; raw RC6 patterns are emitted only when you tap a key on the IR Remote screen, using the phone's own IR LED.
 - ADB: only used for opt-in features (app list, launch, Wi-Fi/Bluetooth shortcuts, now-playing). Uses the same local network and the TV's own debugging authorization; no shell commands run until you trigger a feature and approve the TV's prompt.
 
 ## Credits

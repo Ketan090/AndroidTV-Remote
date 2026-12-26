@@ -294,6 +294,7 @@ fun RemoteScreen(viewModel: AppViewModel) {
                 onBack = { viewModel.back() },
                 appsEnabled = connection is ConnectionState.Connected,
                 onApps = { viewModel.openApps() },
+                onIrRemote = { viewModel.openIrRemote() },
                 onSettings = { viewModel.openSettings() },
             )
 
@@ -465,6 +466,7 @@ private fun RemoteTopBar(
     onBack: () -> Unit,
     appsEnabled: Boolean,
     onApps: () -> Unit,
+    onIrRemote: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -520,6 +522,9 @@ private fun RemoteTopBar(
         }
         IconSurfaceButton(onClick = onApps, enabled = appsEnabled) {
             Icon(Lucide.LogIn, contentDescription = "Apps & links", modifier = Modifier.size(21.dp))
+        }
+        IconSurfaceButton(onClick = onIrRemote) {
+            Icon(Lucide.RadioTower, contentDescription = "IR Remote", modifier = Modifier.size(21.dp))
         }
         IconSurfaceButton(onClick = onSettings) {
             Icon(Lucide.Settings, contentDescription = "Settings", modifier = Modifier.size(21.dp))

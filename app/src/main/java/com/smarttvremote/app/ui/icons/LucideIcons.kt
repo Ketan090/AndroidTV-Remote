@@ -319,6 +319,10 @@ object Lucide {
         "square",
         "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
     )
+    val Record = filledIcon(
+        "circle",
+        "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z",
+    )
     val TriangleUp = filledIcon("triangle-up", "M12 6l7 12H5z")
     val TriangleDown = filledIcon("triangle-down", "M12 18 5 6h14z")
 }

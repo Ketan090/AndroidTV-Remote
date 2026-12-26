@@ -21,6 +21,8 @@ import com.smarttvremote.app.data.ThemeMode
 import com.smarttvremote.app.data.TvApp
 import com.smarttvremote.app.data.TvAppLabels
 import com.smarttvremote.app.data.seekKeySteps
+import com.smarttvremote.app.ir.IrTransmission
+import com.smarttvremote.app.ir.TataPlayKey
 import com.smarttvremote.app.network.DiscoveredTv
 import com.smarttvremote.app.network.PairingClient
 import com.smarttvremote.app.network.PairingException
@@ -57,6 +59,7 @@ sealed interface Screen {
     data object Home : Screen
     data class Pairing(val host: String, val suggestedName: String?) : Screen
     data object Remote : Screen
+    data object IrRemote : Screen
     data object Apps : Screen
     data object Settings : Screen
 }
@@ -133,6 +136,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 32)
     val messages: SharedFlow<UiMessage> = _messages.asSharedFlow()
     private val messageIds = AtomicLong()
+
+    /** Whether this phone's hardware really has an IR emitter. */
+    val irHasEmitter: Boolean get() = container.irRemote.hasEmitter
+
+    private val _irLastSent = MutableStateFlow<IrTransmission?>(null)
+    val irLastSent: StateFlow<IrTransmission?> = _irLastSent.asStateFlow()
 
     /** Whether the TV keyboard box is open on the phone. */
     private val _keyboardOpen = MutableStateFlow(false)
@@ -249,6 +258,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openSettings() {
         navigate(Screen.Settings)
+    }
+
+    fun openIrRemote() {
+        navigate(Screen.IrRemote)
+    }
+
+    /**
+     * Sends one Tata Play IR key through the phone's IR blaster. Nothing is sent
+     * when Android reports no emitter; failures are shown instead of pretending.
+     */
+    fun sendIrKey(key: TataPlayKey) {
+        if (!container.irRemote.hasEmitter) {
+            show("No IR blaster on this phone", MessageTone.ERROR)
+            return
+        }
+        viewModelScope.launch {
+            container.irRemote.send(key)
+                .onSuccess { _irLastSent.value = it }
+                .onFailure {
+                    show("IR send failed: ${it.message ?: "unknown error"}", MessageTone.ERROR)
+                }
+        }
     }
 
     fun openApps() {

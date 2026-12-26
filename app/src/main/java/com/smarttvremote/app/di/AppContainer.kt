@@ -9,6 +9,7 @@ import com.smarttvremote.app.connection.TvBrightnessManager
 import com.smarttvremote.app.connection.TvNowPlayingManager
 import com.smarttvremote.app.connection.TvScreenViewer
 import com.smarttvremote.app.data.DeviceRepository
+import com.smarttvremote.app.ir.IrRemoteController
 import com.smarttvremote.app.network.DiscoveryManager
 import com.smarttvremote.app.network.AdbConnectionManager
 import com.smarttvremote.app.network.SubnetScanner
@@ -40,6 +41,9 @@ class AppContainer(context: Context) {
     )
     val discovery = DiscoveryManager(appContext, scope)
     val scanner = SubnetScanner(appContext)
+
+    /** Local phone-IR remote for Tata Play / Tata Sky HD set-top boxes. */
+    val irRemote = IrRemoteController(appContext)
 
     /**
      * Name shown on the TV while pairing. Emulator model names are noisy, so

@@ -39,6 +39,7 @@ own claims.
 | Voice hold-to-talk | Implemented, not verified end-to-end on the TV | An earlier `KEYCODE_SEARCH` probe did not trigger `remote_voice_begin` on the observed screen; the app times out with a message. |
 | App deep links | Implemented, TV-dependent | The test TV returned `remote_error` for several tested links; the app shows the TV's error. |
 | Power key | Implemented, not exercised | Deliberately not pressed during verification to avoid powering off the test TV; wire format covered by unit tests. |
+| IR Remote (Tata Play / Tata Sky HD RC6) | Encoder verified; real IR not yet tested | IR button sits beside Settings on Home and on the Remote top bar. On the emulator Android reports no IR emitter, so the screen shows the honest unavailable card. The 38 kHz RC6 mode 6A encoder matches public Tata Sky LIRC values and raw Tata Sky HD remote captures in unit tests. A real IR emission still needs testing on a Redmi Note 11S + Tata Play HD box. |
 | Themes, Settings, Apps screens | **Verified on emulator** | Light/dark/system switch, switches, paired-TV management, ADB diagnostics and capabilities cards render and work. |
 
 ## Permission behaviour
@@ -70,6 +71,33 @@ own claims.
 - If the TV later forgets the key (factory reset, revoked debugging
   authorizations, or clearing the TV's adb keys), the dialog appears again —
   that is the TV's decision, not repeated prompting by the app.
+
+### IR blaster (`TRANSMIT_IR`)
+
+- A normal install-time permission; Android shows no runtime prompt.
+- Used only when a key is tapped on the **IR Remote** screen. Patterns go
+  straight from the phone's IR LED to the Tata Play / Tata Sky HD set-top box;
+  no network, account or cloud service is involved.
+- Android's `ConsumerIrManager.hasIrEmitter()` decides availability. When it
+  reports no emitter (emulator, or a phone without an IR blaster) the screen
+  says so and does not offer controls that cannot work.
+
+## IR Remote (Tata Play / Tata Sky HD)
+
+- Scope: **Tata Play / Tata Sky HD** set-top boxes only (Philips RC6 mode 6A,
+  38 kHz, 25-bit frame, half-bit T = 444 µs, fixed double-width trailer `0`).
+- Keys: Power, Mute, Volume ±, Channel ±, Up/Down/Left/Right, OK, Back, Home,
+  Guide, Info, Help, Favourite, On Demand, TV, Settings, Apps, Plan, Rewind,
+  Play/Pause, Forward, Record, Red/Green/Yellow/Blue and digits 0–9.
+- Code source: public Tata Sky LIRC code table cross-checked against raw
+  waveform captures of a real Tata Sky HD remote; the encoder reproduces those
+  captures to the half-bit unit in unit tests.
+- No fake state: the screen only reports the last key that was actually
+  transmitted; it does not invent TV volume, channel or power state.
+- This is independent of Remote Service v2 and works without pairing, Wi-Fi or
+  any ADB authorization on the set-top box.
+- Not in scope: other set-top box brands, learning IR codes from another remote,
+  or long-press repeat on IR keys.
 
 ## What the Remote Service v2 protocol does not offer
 
@@ -132,3 +160,6 @@ own claims.
   rounded square, built from the supplied artwork.
 - Music overlay controls stay visible at all times; touch and D-pad/keyboard
   focus are supported.
+- The IR Remote entry sits beside Settings in the Home header and on the Remote
+  top bar, and the IR screen is flat, solid-colour and consistent with the rest
+  of the app.

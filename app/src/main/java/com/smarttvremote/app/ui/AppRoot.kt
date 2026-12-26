@@ -96,6 +96,7 @@ fun AppRoot(viewModel: AppViewModel) {
                             is Screen.Home -> "home"
                             is Screen.Pairing -> "pairing:${key.host}"
                             is Screen.Remote -> "remote"
+                            is Screen.IrRemote -> "ir-remote"
                             is Screen.Apps -> "apps"
                             is Screen.Settings -> "settings"
                         }
@@ -114,6 +115,7 @@ fun AppRoot(viewModel: AppViewModel) {
                         )
 
                         is Screen.Remote -> RemoteScreen(viewModel)
+                        is Screen.IrRemote -> IrRemoteScreen(viewModel)
                         is Screen.Apps -> AppsScreen(viewModel)
                         is Screen.Settings -> SettingsScreen(viewModel)
                     }
