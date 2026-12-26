@@ -292,8 +292,6 @@ fun RemoteScreen(viewModel: AppViewModel) {
                 statusText = statusText,
                 statusColor = statusColor,
                 onBack = { viewModel.back() },
-                appsEnabled = connection is ConnectionState.Connected,
-                onApps = { viewModel.openApps() },
                 onIrRemote = { viewModel.openIrRemote() },
                 onSettings = { viewModel.openSettings() },
             )
@@ -455,7 +453,7 @@ fun RemoteScreen(viewModel: AppViewModel) {
 
 /**
  * Top bar for the remote: round back button, a soft device card showing the
- * TV name and live connection state, then Apps and Settings.
+ * TV name and live connection state, then IR Remote and Settings.
  */
 @Composable
 private fun RemoteTopBar(
@@ -464,8 +462,6 @@ private fun RemoteTopBar(
     statusText: String,
     statusColor: Color,
     onBack: () -> Unit,
-    appsEnabled: Boolean,
-    onApps: () -> Unit,
     onIrRemote: () -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -519,9 +515,6 @@ private fun RemoteTopBar(
                     )
                 }
             }
-        }
-        IconSurfaceButton(onClick = onApps, enabled = appsEnabled) {
-            Icon(Lucide.LogIn, contentDescription = "Apps & links", modifier = Modifier.size(21.dp))
         }
         IconSurfaceButton(onClick = onIrRemote) {
             Icon(Lucide.RadioTower, contentDescription = "IR Remote", modifier = Modifier.size(21.dp))
