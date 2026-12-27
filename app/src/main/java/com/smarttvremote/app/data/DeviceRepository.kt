@@ -37,6 +37,7 @@ class DeviceRepository(context: Context) {
         AppSettings(
             themeMode = ThemeMode.fromWire(prefs[KEY_THEME]),
             remoteLayout = RemoteLayout.fromWire(prefs[KEY_LAYOUT]),
+            irRemoteMode = IrRemoteMode.fromWire(prefs[KEY_IR_MODE]),
             hapticsEnabled = prefs[KEY_HAPTICS] ?: true,
             autoReconnect = prefs[KEY_AUTO_RECONNECT] ?: true,
             showOtherDevices = prefs[KEY_SHOW_OTHER] ?: true,
@@ -115,6 +116,7 @@ class DeviceRepository(context: Context) {
             val current = AppSettings(
                 themeMode = ThemeMode.fromWire(prefs[KEY_THEME]),
                 remoteLayout = RemoteLayout.fromWire(prefs[KEY_LAYOUT]),
+                irRemoteMode = IrRemoteMode.fromWire(prefs[KEY_IR_MODE]),
                 hapticsEnabled = prefs[KEY_HAPTICS] ?: true,
                 autoReconnect = prefs[KEY_AUTO_RECONNECT] ?: true,
                 showOtherDevices = prefs[KEY_SHOW_OTHER] ?: true,
@@ -125,6 +127,7 @@ class DeviceRepository(context: Context) {
             val next = transform(current)
             prefs[KEY_THEME] = next.themeMode.wire
             prefs[KEY_LAYOUT] = next.remoteLayout.wire
+            prefs[KEY_IR_MODE] = next.irRemoteMode.wire
             prefs[KEY_HAPTICS] = next.hapticsEnabled
             prefs[KEY_AUTO_RECONNECT] = next.autoReconnect
             prefs[KEY_SHOW_OTHER] = next.showOtherDevices
@@ -141,6 +144,7 @@ class DeviceRepository(context: Context) {
         val KEY_LAST_DEVICE = stringPreferencesKey("last_device_id")
         val KEY_THEME = stringPreferencesKey("theme_mode")
         val KEY_LAYOUT = stringPreferencesKey("remote_layout")
+        val KEY_IR_MODE = stringPreferencesKey("ir_remote_mode")
         val KEY_HAPTICS = booleanPreferencesKey("haptics_enabled")
         val KEY_AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
         val KEY_SHOW_OTHER = booleanPreferencesKey("show_other_devices")

@@ -30,6 +30,7 @@ Nothing is installed on the TV, there is no cloud, no account, no analytics and 
   - Link quality score computed from measured TLS + protocol handshake time, reconnects and failures (see [Protocol notes](docs/PROTOCOL.md#link-quality) for why it is not a ping).
 - **Remote control**
   - Segmented **Remote / Trackpad / Media** layout with a clean wedge D-pad (hold to auto-repeat), OK, Back, Home, Mute and a Power button.
+  - The Remote top bar keeps only Back, the device/status card, IR Remote and Settings. The card lays out cleanly on two lines: device name with the live status (for example "Connected" in green) always visible beside it, and model • host underneath with ellipsis, so the status text is never clipped.
   - Volume rocker on the left and Brightness rocker on the right of the D-pad in the default **Exact** layout (Standard keeps both rockers on the right). Both rockers show their live percentage in the centre (`--` when the TV hasn't reported it): volume from the TV's `RemoteSetVolumeLevel` message (with an ADB fallback on the music stream), brightness by reading the TV's `screen_brightness` over the approved debugging bridge.
   - The TV's Remote Service ignores brightness key codes, so the Brightness rocker sends real `KEYCODE_BRIGHTNESS_UP`/`DOWN` key events over the approved ADB bridge (verified on the test TV: `screen_brightness` 149 → 255 → 149, readout 58% → 100% → 58%); without ADB it falls back to the remote-service key.
   - Volume and Brightness rockers use scroll-wheel-style haptic detent ticks synchronised with every adjustment step (taps and drags), with no extra sliders or wheels.
@@ -59,7 +60,10 @@ Nothing is installed on the TV, there is no cloud, no account, no analytics and 
 - **IR Remote (Tata Play / Tata Sky HD)**
   - An **IR Remote** button sits directly beside the **Settings** button in the Home header and beside Settings on the Remote top bar.
   - Sends the real **Tata Play / Tata Sky HD** RC6 mode 6A code set at **38 kHz** (half-bit T = 444 µs, 25-bit frame, fixed trailer `0`) straight through the phone's own IR LED using Android's `ConsumerIrManager`. No network, account, cloud service or TV-side install is involved.
-  - Keys: Power, Mute, Volume ±, Channel ±, D-pad, OK, Back, Home, Guide, Info, Help, Favourite, On Demand, TV, Settings, Apps, Plan, Rewind, Play/Pause, Forward, Record, Red/Green/Yellow/Blue and digits 0–9. The IR screen shows the last key that was actually transmitted together with its function code.
+  - Two modes, chosen in **Settings → IR remote** (default **Exact**):
+    - **Exact** shows the supplied Tata Play remote photograph full screen from the very top edge to the very bottom edge of the display, keeping the photo's aspect ratio and centred horizontally (on tall phones only the transparent side margins crop; nothing stretches and nothing scrolls). System bars are hidden, and **Back** and **Settings** float in the top-left and top-right corners. Every button that exists on the photograph (35 keys) is tappable at its real position through scaled hit regions. The photo's TV power and AV keys are not in the verified Tata Play code set, so tapping them shows an honest explanation instead of sending a guessed code. A flat red indicator LED sits at the physical LED spot above AV (top-centre): it is dim when idle and blinks bright red with a pale core on every successful send, including repeated taps of the same key.
+    - **Keys** shows the grouped list of all 40 verified RC6 keys, including Plan, Rewind, Play/Pause, Forward and Record which are not on the supplied photograph.
+  - Keys: Power, Mute, Volume ±, Channel ±, D-pad, OK, Back, Home, Guide, Info, Help, Favourite, On Demand, TV, Settings, Apps, Plan, Rewind, Play/Pause, Forward, Record, Red/Green/Yellow/Blue and digits 0–9. The Keys screen shows the last key that was actually transmitted together with its function code.
   - Encoder verified against the public Tata Sky LIRC code table and raw waveform captures of a real Tata Sky HD remote (power, guide, volume, D-pad and select patterns match to the half-bit). If Android reports no IR emitter (for example on an emulator or a phone without an IR blaster), the screen says so honestly and offers no fake controls. Not yet exercised on a physical Redmi Note 11S + Tata Play HD box.
 - **Apps & TV settings (opt-in ADB over Wi-Fi)**
   - Android TV's Remote Service has no installed-app list, APK install or settings-launch message. With developer debugging enabled on the TV (port 5555), the app can read the TV's real launcher list, start apps, install APKs, uninstall apps, and open the TV's **Wi-Fi** and **Bluetooth** settings panels directly.
@@ -127,7 +131,7 @@ Test setup: the debug APK installed on a **Pixel 6 Pro emulator (Android 13, API
 | mDNS discovery | Implemented, not verified against the real TV | The emulator's NAT does not carry mDNS to the LAN; the app's subnet scan ran and reported `10.0.2.0/24` with no TV. Manual IP was used for the real pairing. |
 | Subnet scan | Verified on emulator network | Scanned `10.0.2.0/24` on port 6467 and reported the honest "nothing answered" result. |
 | Cast phone | **Verified on emulator** | Opens the phone's own system cast picker; the app never fakes casting. |
-| IR Remote (Tata Play / Tata Sky HD) | Encoder verified; real IR hardware not yet tested | UI, header button and honest no-emitter fallback verified on the emulator. Waveforms match public Tata Sky LIRC values and raw Tata Sky HD remote captures (unit tests); a real emission on a Redmi Note 11S + Tata Play HD box still has to be tested. |
+| IR Remote (Tata Play / Tata Sky HD) | Encoder verified; layout & blink verified with a preview emitter; real IR hardware not yet tested | Exact fullscreen photo layout (top edge to bottom edge, aspect preserved, horizontally centred), corner Back/Settings buttons, verified 35-key hit map, honest unavailable TV power/AV notice, LED blink, Keys list, Settings mode switch and honest no-emitter fallback were checked on the emulator (with a temporary preview emitter for the screenshot pass, then reverted). Waveforms match public Tata Sky LIRC values and raw Tata Sky HD remote captures (unit tests); a real emission on a Redmi Note 11S + Tata Play HD box still has to be tested. |
 | Themes, Settings, Apps screens | Verified on emulator | Light/dark/system switch, switches, paired-TV management, diagnostics and capabilities cards render and work. |
 
 Unsupported or limited (and surfaced honestly in the UI/Settings):
@@ -181,6 +185,7 @@ adb install -r dist/smart-tv-remote-debug.apk
 - **TV apps & now-playing parsers** (`TvAppsTest`, `TvNowPlayingTest`): launcher query parsing, label heuristics, media-session dump parsing (VLC/SmartTube samples, playing/paused/stopped, multi-session preference, missing duration, unicode/commas in titles).
 - **Quality score** (`QualityScoreTest`): handshake thresholds, reconnect/failure penalties, caps, grade labels.
 - **Tata Play IR** (`TataPlayRc6Test`): all 40 keys' function codes, RC6 mode 6A 25-bit frame layout, LIRC wire-value inversion, waveform round-trip for every key, trailing idle gap, and exact half-bit matches against raw Tata Sky HD remote captures.
+- **Exact IR remote** (`TataPlayExactRemoteTest`, `IrRemoteModeTest`): unique non-overlapping hit regions inside the 450 × 800 photograph, every button mapped either to a verified key (35) or an honest explanation (TV power, AV), LED position above AV clear of all keys, aspect-preserving full-height placement centred horizontally on portrait and wide viewports, and persisted Exact/Keys mode defaults.
 
 ## Project structure
 
@@ -196,7 +201,8 @@ app/src/main/java/com/smarttvremote/app/
   connection/  ConnectionManager (lifecycle, reconnect, commands, voice, metrics), models,
                quality score, TvAppsManager, TvNowPlayingManager
   ir/          Tata Play / Tata Sky HD RC6 encoder, key codes, ConsumerIrManager
-               transmitter and local IR remote controller
+               transmitter, local IR remote controller, exact remote photo
+               hotspot map + full-height placement, and the supplied remote photo
   di/          AppContainer wiring
   ui/          Compose screens (Home, Pairing, Remote/Trackpad/Media, IR remote,
                Apps, Settings), keyboard dialog, Lucide stroke icons, ViewModel, theme

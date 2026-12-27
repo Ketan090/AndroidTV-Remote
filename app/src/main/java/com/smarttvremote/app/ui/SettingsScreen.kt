@@ -51,6 +51,7 @@ import com.smarttvremote.app.connection.ConnectionState
 import com.smarttvremote.app.connection.QualityGrade
 import com.smarttvremote.app.connection.QualityScore
 import com.smarttvremote.app.network.AdbLinkState
+import com.smarttvremote.app.data.IrRemoteMode
 import com.smarttvremote.app.data.PairedDevice
 import com.smarttvremote.app.data.RemoteLayout
 import com.smarttvremote.app.data.ThemeMode
@@ -187,6 +188,30 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     selected = settings.remoteLayout,
                     onSelect = viewModel::setRemoteLayout,
                 )
+
+                SectionTitle("IR remote", modifier = Modifier.padding(top = 6.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Tata Play remote mode",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    SpacerHeight(8.dp)
+                    SegmentedOptions(
+                        options = IrRemoteMode.entries.map { it to it.label },
+                        selected = settings.irRemoteMode,
+                        onSelect = viewModel::setIrRemoteMode,
+                    )
+                    SpacerHeight(8.dp)
+                    Text(
+                        text = if (settings.irRemoteMode == IrRemoteMode.EXACT) {
+                            "Exact shows the supplied remote photo full screen, with Back and Settings in the top corners and a red indicator LED that blinks on every send."
+                        } else {
+                            "Keys shows the grouped list of all 40 Tata Play RC6 keys."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
                 SectionTitle("Control", modifier = Modifier.padding(top = 6.dp))
                 GlassCard(modifier = Modifier.fillMaxWidth()) {

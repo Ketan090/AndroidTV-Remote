@@ -1,8 +1,11 @@
 package com.smarttvremote.app.ui
 
+import android.app.Activity
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,10 +13,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -24,24 +28,44 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.smarttvremote.app.R
+import com.smarttvremote.app.connection.MessageTone
+import com.smarttvremote.app.data.IrRemoteMode
 import com.smarttvremote.app.ir.IrTransmission
+import com.smarttvremote.app.ir.TataPlayExactRemote
+import com.smarttvremote.app.ir.TataPlayHotspot
 import com.smarttvremote.app.ir.TataPlayKey
 import com.smarttvremote.app.ui.components.FeatureUnavailableCard
 import com.smarttvremote.app.ui.components.GlassCard
 import com.smarttvremote.app.ui.components.HoldKey
+import com.smarttvremote.app.ui.components.IconSurfaceButton
 import com.smarttvremote.app.ui.components.PillTone
 import com.smarttvremote.app.ui.components.RemoteBackground
 import com.smarttvremote.app.ui.components.ScreenTopBar
@@ -49,6 +73,7 @@ import com.smarttvremote.app.ui.components.SectionTitle
 import com.smarttvremote.app.ui.components.SpacerHeight
 import com.smarttvremote.app.ui.components.StatusPill
 import com.smarttvremote.app.ui.icons.Lucide
+import kotlinx.coroutines.delay
 
 /**
  * Phone-IR remote for Tata Play / Tata Sky HD set-top boxes.
@@ -57,13 +82,30 @@ import com.smarttvremote.app.ui.icons.Lucide
  * ConsumerIrManager. It does not use the network or the paired-TV connection.
  * When the phone has no IR emitter, Android's report is shown honestly and no
  * controls are offered.
+ *
+ * With an emitter, the mode is chosen in Settings > IR remote:
+ *  - Exact: the supplied Tata Play remote photograph fills the screen edge to
+ *    edge (system bars hidden, no scrolling), Back and Settings float in the
+ *    top corners, verified hit regions sit over the photo's buttons, and the
+ *    red indicator LED blinks on every successful send.
+ *  - Keys: the full grouped list of all 40 verified RC6 keys.
  */
 @Composable
 fun IrRemoteScreen(viewModel: AppViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val lastSent by viewModel.irLastSent.collectAsStateWithLifecycle()
+    val sendTick by viewModel.irSendTick.collectAsStateWithLifecycle()
     val hasEmitter = viewModel.irHasEmitter
     val haptics = settings.hapticsEnabled
+
+    if (hasEmitter && settings.irRemoteMode == IrRemoteMode.EXACT) {
+        ExactRemoteFullscreen(
+            viewModel = viewModel,
+            sendTick = sendTick,
+            haptics = haptics,
+        )
+        return
+    }
 
     RemoteBackground {
         Column(
@@ -78,8 +120,8 @@ fun IrRemoteScreen(viewModel: AppViewModel) {
                 onBack = viewModel::back,
                 actions = {
                     StatusPill(
-                        text = if (hasEmitter) "IR ready" else "No IR emitter",
-                        tone = if (hasEmitter) PillTone.SUCCESS else PillTone.ERROR,
+                        text = if (hasEmitter) "Keys mode" else "No IR emitter",
+                        tone = if (hasEmitter) PillTone.INFO else PillTone.ERROR,
                         showDot = hasEmitter,
                     )
                 },
@@ -111,37 +153,225 @@ fun IrRemoteScreen(viewModel: AppViewModel) {
                     }
                 }
             } else {
-                LazyColumn(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 36.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    item { IrFeedbackCard(lastSent) }
-
-                    item {
-                        SectionTitle(
-                            text = "Power & volume",
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    item { PowerVolumeCard(viewModel, haptics) }
-
-                    item { SectionTitle(text = "Navigation") }
-                    item { NavigationCard(viewModel, haptics) }
-
-                    item { SectionTitle(text = "Tata Play keys") }
-                    item { ShortcutKeysCard(viewModel, haptics) }
-
-                    item { SectionTitle(text = "Playback & colours") }
-                    item { PlaybackColoursCard(viewModel, haptics) }
-
-                    item { SectionTitle(text = "Numbers") }
-                    item { DigitsCard(viewModel, haptics) }
+                    KeysRemoteList(
+                        viewModel = viewModel,
+                        lastSent = lastSent,
+                        haptics = haptics,
+                    )
                 }
             }
         }
+    }
+}
+
+/**
+ * Full-screen exact remote. System bars are hidden, the supplied photograph is
+ * scaled to the largest size that fits without scrolling, and Back / Settings
+ * float in the top corners. Hit regions and the red indicator LED are placed in
+ * the photograph's own 450 x 800 coordinate space and scale with it.
+ */
+@Composable
+private fun ExactRemoteFullscreen(
+    viewModel: AppViewModel,
+    sendTick: Long,
+    haptics: Boolean,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val window = (context as? Activity)?.window
+    DisposableEffect(window) {
+        if (window != null) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        onDispose {
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.show(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            }
+        }
+    }
+
+    var ledOn by remember { mutableStateOf(false) }
+
+    // Blink on every successful transmission, even when the same key is tapped
+    // again (sendTick increments each time; lastSent alone would not change).
+    LaunchedEffect(sendTick) {
+        if (sendTick > 0L) {
+            ledOn = true
+            delay(200)
+            ledOn = false
+        }
+    }
+
+    RemoteBackground {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            // Fill top edge to bottom edge with the photograph's own aspect
+            // ratio, centred horizontally: on a portrait phone only the
+            // transparent side margins crop; on a wide viewport the whole
+            // remote stays visible with side margins.
+            val placement = TataPlayExactRemote.Placement.fillHeight(
+                maxWidth.value,
+                maxHeight.value,
+            )
+            val photoAspect = TataPlayExactRemote.IMAGE_WIDTH / TataPlayExactRemote.IMAGE_HEIGHT
+            val viewportAspect = maxWidth / maxHeight
+            Image(
+                painter = painterResource(R.drawable.tataplay_remote_exact),
+                contentDescription = "Exact Tata Play remote",
+                contentScale = if (viewportAspect >= photoAspect) {
+                    ContentScale.Fit
+                } else {
+                    ContentScale.Crop
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            // Red indicator LED at the top-centre of the remote: dim when
+            // idle, bright red with a pale core while a send just happened.
+            val ledHalf = TataPlayExactRemote.LED_RADIUS
+            val ledSize = placement.extent(ledHalf * 2f).dp
+            Box(
+                modifier = Modifier
+                    .offset(
+                        x = placement.x(TataPlayExactRemote.LED_X - ledHalf).dp,
+                        y = placement.y(TataPlayExactRemote.LED_Y - ledHalf).dp,
+                    )
+                    .size(ledSize)
+                    .clip(CircleShape)
+                    .background(if (ledOn) Color(0xFFFF3B30) else Color(0xFF5A2420)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (ledOn) {
+                    Box(
+                        modifier = Modifier
+                            .size(ledSize * 0.42f)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFFDDD6)),
+                    )
+                }
+            }
+
+            TataPlayExactRemote.hotspots.forEach { hotspot ->
+                ExactHotspot(
+                    hotspot = hotspot,
+                    viewModel = viewModel,
+                    haptics = haptics,
+                    left = placement.x(hotspot.cx - hotspot.rx).dp,
+                    top = placement.y(hotspot.cy - hotspot.ry).dp,
+                    width = placement.extent(hotspot.rx * 2f).dp,
+                    height = placement.extent(hotspot.ry * 2f).dp,
+                )
+            }
+        }
+
+        // Full-screen corners: Back on the left, Settings on the right.
+        IconSurfaceButton(
+            onClick = viewModel::back,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(16.dp),
+        ) {
+            Icon(
+                imageVector = Lucide.ArrowLeft,
+                contentDescription = "Back",
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        IconSurfaceButton(
+            onClick = viewModel::openSettings,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(16.dp),
+        ) {
+            Icon(
+                imageVector = Lucide.Settings,
+                contentDescription = "Settings",
+                modifier = Modifier.size(21.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExactHotspot(
+    hotspot: TataPlayHotspot,
+    viewModel: AppViewModel,
+    haptics: Boolean,
+    left: Dp,
+    top: Dp,
+    width: Dp,
+    height: Dp,
+) {
+    val shape: Shape = if (hotspot.isCircle) CircleShape else RoundedCornerShape(50)
+    val description = if (hotspot.isAvailable) hotspot.label else "${hotspot.label}, not available"
+    HoldKey(
+        onDown = {
+            val key = hotspot.key
+            if (key != null) {
+                viewModel.sendIrKey(key)
+            } else {
+                viewModel.show(
+                    hotspot.unavailableMessage
+                        ?: "${hotspot.label} is not in the verified Tata Play code set.",
+                    MessageTone.INFO,
+                )
+            }
+        },
+        onUp = {},
+        modifier = Modifier
+            .offset(x = left, y = top)
+            .size(width = width, height = height)
+            .semantics { contentDescription = description },
+        hapticsEnabled = haptics,
+        shape = shape,
+        containerColor = Color.Transparent,
+        contentColor = Color.Transparent,
+    ) {}
+}
+
+@Composable
+private fun KeysRemoteList(
+    viewModel: AppViewModel,
+    lastSent: IrTransmission?,
+    haptics: Boolean,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item { IrFeedbackCard(lastSent) }
+
+        item {
+            SectionTitle(
+                text = "Power & volume",
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        item { PowerVolumeCard(viewModel, haptics) }
+
+        item { SectionTitle(text = "Navigation") }
+        item { NavigationCard(viewModel, haptics) }
+
+        item { SectionTitle(text = "Tata Play keys") }
+        item { ShortcutKeysCard(viewModel, haptics) }
+
+        item { SectionTitle(text = "Playback & colours") }
+        item { PlaybackColoursCard(viewModel, haptics) }
+
+        item { SectionTitle(text = "Numbers") }
+        item { DigitsCard(viewModel, haptics) }
     }
 }
 

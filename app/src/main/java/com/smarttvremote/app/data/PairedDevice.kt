@@ -49,9 +49,24 @@ enum class RemoteLayout(val wire: String, val label: String) {
     }
 }
 
+/** How the phone-IR Tata Play remote is shown. Chosen in Settings. */
+enum class IrRemoteMode(val wire: String, val label: String) {
+    /** Exact supplied remote photograph, full screen, with a blinking IR LED. */
+    EXACT("exact", "Exact"),
+
+    /** Grouped list of all 40 verified RC6 keys. */
+    KEYS("keys", "Keys");
+
+    companion object {
+        fun fromWire(value: String?): IrRemoteMode =
+            entries.firstOrNull { it.wire == value } ?: EXACT
+    }
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.MATERIAL,
     val remoteLayout: RemoteLayout = RemoteLayout.EXACT,
+    val irRemoteMode: IrRemoteMode = IrRemoteMode.EXACT,
     val hapticsEnabled: Boolean = true,
     val autoReconnect: Boolean = true,
     val showOtherDevices: Boolean = true,

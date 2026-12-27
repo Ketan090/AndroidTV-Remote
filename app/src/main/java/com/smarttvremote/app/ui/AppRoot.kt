@@ -8,11 +8,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smarttvremote.app.connection.ConnectionState
 import com.smarttvremote.app.connection.MessageTone
+import com.smarttvremote.app.data.IrRemoteMode
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,6 +69,12 @@ fun AppRoot(viewModel: AppViewModel) {
     }
 
     val current = backStack.lastOrNull() ?: Screen.Home
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    // Exact IR mode owns the whole display (top edge to bottom edge, system
+    // bars hidden), so the Scaffold must not inset its content in that mode.
+    val exactIrFullscreen = current is Screen.IrRemote &&
+        settings.irRemoteMode == IrRemoteMode.EXACT &&
+        viewModel.irHasEmitter
     BackHandler(enabled = backStack.size > 1) { viewModel.back() }
 
     Box(
@@ -77,6 +86,11 @@ fun AppRoot(viewModel: AppViewModel) {
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
+            contentWindowInsets = if (exactIrFullscreen) {
+                WindowInsets(0, 0, 0, 0)
+            } else {
+                ScaffoldDefaults.contentWindowInsets
+            },
             snackbarHost = {
                 SnackbarHost(snackbarHostState) { data ->
                     RemoteSnackbar(data.visuals.message, snackbarTone)

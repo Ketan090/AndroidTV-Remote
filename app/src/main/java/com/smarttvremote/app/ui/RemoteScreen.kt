@@ -284,11 +284,9 @@ fun RemoteScreen(viewModel: AppViewModel) {
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             RemoteTopBar(
-                title = listOfNotNull(
-                    device?.name?.takeIf { it.isNotBlank() } ?: "Remote",
-                    device?.subtitle?.takeIf { it.isNotBlank() && it != device?.host },
-                ).joinToString(" • "),
-                subtitle = device?.host ?: "No TV",
+                deviceName = device?.name?.takeIf { it.isNotBlank() } ?: "Remote",
+                deviceModel = device?.subtitle?.takeIf { it.isNotBlank() && it != device?.host },
+                host = device?.host ?: "No TV",
                 statusText = statusText,
                 statusColor = statusColor,
                 onBack = { viewModel.back() },
@@ -457,8 +455,9 @@ fun RemoteScreen(viewModel: AppViewModel) {
  */
 @Composable
 private fun RemoteTopBar(
-    title: String,
-    subtitle: String,
+    deviceName: String,
+    deviceModel: String?,
+    host: String,
     statusText: String,
     statusColor: Color,
     onBack: () -> Unit,
@@ -488,32 +487,44 @@ private fun RemoteTopBar(
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
-                        text = "$subtitle • ",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
+                        text = deviceName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(statusColor),
                     )
                     Text(
                         text = statusText,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = statusColor,
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
+                Text(
+                    text = listOfNotNull(deviceModel, host).joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         IconSurfaceButton(onClick = onIrRemote) {

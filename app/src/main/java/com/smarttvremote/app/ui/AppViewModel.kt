@@ -15,6 +15,7 @@ import com.smarttvremote.app.connection.TvScreenState
 import com.smarttvremote.app.connection.TvSettingsTarget
 import com.smarttvremote.app.connection.UiMessage
 import com.smarttvremote.app.data.AppShortcuts
+import com.smarttvremote.app.data.IrRemoteMode
 import com.smarttvremote.app.data.PairedDevice
 import com.smarttvremote.app.data.RemoteLayout
 import com.smarttvremote.app.data.ThemeMode
@@ -142,6 +143,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _irLastSent = MutableStateFlow<IrTransmission?>(null)
     val irLastSent: StateFlow<IrTransmission?> = _irLastSent.asStateFlow()
+
+    /** Increments on every successful IR transmission so repeated keys still blink the LED. */
+    private val _irSendTick = MutableStateFlow(0L)
+    val irSendTick: StateFlow<Long> = _irSendTick.asStateFlow()
 
     /** Whether the TV keyboard box is open on the phone. */
     private val _keyboardOpen = MutableStateFlow(false)
@@ -275,7 +280,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             container.irRemote.send(key)
-                .onSuccess { _irLastSent.value = it }
+                .onSuccess {
+                    _irLastSent.value = it
+                    _irSendTick.value += 1L
+                }
                 .onFailure {
                     show("IR send failed: ${it.message ?: "unknown error"}", MessageTone.ERROR)
                 }
@@ -559,6 +567,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setRemoteLayout(layout: RemoteLayout) {
         viewModelScope.launch { container.repository.updateSettings { it.copy(remoteLayout = layout) } }
+    }
+
+    fun setIrRemoteMode(mode: IrRemoteMode) {
+        viewModelScope.launch { container.repository.updateSettings { it.copy(irRemoteMode = mode) } }
     }
 
     fun setHaptics(enabled: Boolean) {

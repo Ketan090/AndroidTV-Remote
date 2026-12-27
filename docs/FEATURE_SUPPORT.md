@@ -39,7 +39,7 @@ own claims.
 | Voice hold-to-talk | Implemented, not verified end-to-end on the TV | An earlier `KEYCODE_SEARCH` probe did not trigger `remote_voice_begin` on the observed screen; the app times out with a message. |
 | App deep links | Implemented, TV-dependent | The test TV returned `remote_error` for several tested links; the app shows the TV's error. |
 | Power key | Implemented, not exercised | Deliberately not pressed during verification to avoid powering off the test TV; wire format covered by unit tests. |
-| IR Remote (Tata Play / Tata Sky HD RC6) | Encoder verified; real IR not yet tested | IR button sits beside Settings on Home and on the Remote top bar. On the emulator Android reports no IR emitter, so the screen shows the honest unavailable card. The 38 kHz RC6 mode 6A encoder matches public Tata Sky LIRC values and raw Tata Sky HD remote captures in unit tests. A real IR emission still needs testing on a Redmi Note 11S + Tata Play HD box. |
+| IR Remote (Tata Play / Tata Sky HD RC6) | Encoder verified; layout & blink verified with a preview emitter; real IR not yet tested | IR button sits beside Settings on Home and on the Remote top bar. Mode is chosen in Settings → IR remote (default **Exact**): the supplied remote photo fills the screen top edge to bottom edge without scrolling, keeps its aspect ratio, is centred horizontally, has Back/Settings in the top corners and a red indicator LED above AV that blinks on every successful send; **Keys** lists all 40 verified RC6 keys. TV power and AV on the photo are not in the verified code set and show an honest message instead of guessing. On the emulator Android reports no IR emitter, so the real build shows the honest unavailable card. The 38 kHz RC6 mode 6A encoder matches public Tata Sky LIRC values and raw Tata Sky HD remote captures in unit tests. A real IR emission still needs testing on a Redmi Note 11S + Tata Play HD box. |
 | Themes, Settings, Apps screens | **Verified on emulator** | Light/dark/system switch, switches, paired-TV management, ADB diagnostics and capabilities cards render and work. |
 
 ## Permission behaviour
@@ -86,14 +86,27 @@ own claims.
 
 - Scope: **Tata Play / Tata Sky HD** set-top boxes only (Philips RC6 mode 6A,
   38 kHz, 25-bit frame, half-bit T = 444 µs, fixed double-width trailer `0`).
+- Two modes, persisted in Settings → IR remote:
+  - **Exact** (default): the supplied Tata Play remote photograph fills the
+    display from the very top edge to the very bottom edge (system bars hidden,
+    no scrolling). It keeps the photograph's aspect ratio, is centred
+    horizontally, and the transparent side margins crop on tall phones. **Back**
+    and **Settings** float in the top-left and top-right corners. 35 buttons
+    on the photo are mapped to verified keys at their real positions; the
+    photo's TV power and AV keys have no verified code and show an honest
+    notice instead of sending a guess. A flat red indicator LED at the
+    physical LED spot above AV (top-centre) is dim when idle and blinks bright
+    red with a pale core on every successful send, including repeated taps.
+  - **Keys**: the grouped list of all 40 verified keys (also includes Plan,
+    Rewind, Play/Pause, Forward and Record, which are not on the photo).
 - Keys: Power, Mute, Volume ±, Channel ±, Up/Down/Left/Right, OK, Back, Home,
   Guide, Info, Help, Favourite, On Demand, TV, Settings, Apps, Plan, Rewind,
   Play/Pause, Forward, Record, Red/Green/Yellow/Blue and digits 0–9.
 - Code source: public Tata Sky LIRC code table cross-checked against raw
   waveform captures of a real Tata Sky HD remote; the encoder reproduces those
   captures to the half-bit unit in unit tests.
-- No fake state: the screen only reports the last key that was actually
-  transmitted; it does not invent TV volume, channel or power state.
+- No fake state: Keys mode only reports the last key that was actually
+  transmitted; nothing invents TV volume, channel or power state.
 - This is independent of Remote Service v2 and works without pairing, Wi-Fi or
   any ADB authorization on the set-top box.
 - Not in scope: other set-top box brands, learning IR codes from another remote,
@@ -163,3 +176,6 @@ own claims.
 - The IR Remote entry sits beside Settings in the Home header and on the Remote
   top bar, and the IR screen is flat, solid-colour and consistent with the rest
   of the app.
+- The Remote top bar shows Back, a two-line device/status card (device name +
+  live status on line one so the status is never clipped; model • host on line
+  two) and only the IR Remote and Settings buttons.
