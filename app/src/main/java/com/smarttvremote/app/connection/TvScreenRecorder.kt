@@ -97,8 +97,28 @@ class TvScreenRecorder(
                     if (pid == null || pid <= 0) {
                         StartOutcome(false, "The TV didn't start screen recording.")
                     } else {
-                        remotePid = pid
-                        StartOutcome(true, "")
+                        // Give the encoder a moment, then confirm the process
+                        // is really alive. Some TVs refuse the capture size
+                        // (seen on an Android 14 Google TV where 1080p failed
+                        // with encoder error -38 while 720p worked); report
+                        // that honestly instead of pretending to record.
+                        delay(START_CHECK_DELAY_MS)
+                        val alive = runCatching {
+                            client.shell(
+                                "kill -0 $pid 2>/dev/null && echo __ALIVE__ || echo __GONE__",
+                                timeoutMs = 8_000L,
+                            )
+                        }.getOrDefault("")
+                        if (!alive.contains("__ALIVE__")) {
+                            runCatching { client.shell("rm -f ${quote(path)}", timeoutMs = 8_000L) }
+                            StartOutcome(
+                                false,
+                                "The TV's screen recorder couldn't start (the video encoder refused 720p).",
+                            )
+                        } else {
+                            remotePid = pid
+                            StartOutcome(true, "")
+                        }
                     }
                 }
                 if (!outcome.ok) {
@@ -266,6 +286,7 @@ class TvScreenRecorder(
 
     companion object {
         const val MAX_SECONDS = 180
+        private const val START_CHECK_DELAY_MS = 800L
         private const val STOP_WAIT_MS = 12_000L
         private const val PULL_TIMEOUT_MS = 300_000L
         private const val FIND_SCREENRECORD =
@@ -273,8 +294,12 @@ class TvScreenRecorder(
 
         private fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
+        /**
+         * 720p at 4 Mbps: 1080p failed with an encoder error on the verified
+         * Android 14 Google TV, while 1280x720 recorded a valid MP4.
+         */
         internal fun startCommand(remotePath: String): String =
-            "(trap '' HUP; screenrecord --bit-rate 6000000 --time-limit $MAX_SECONDS " +
-                "${quote(remotePath)} </dev/null >/dev/null 2>&1 & echo \$!)"
+            "(trap '' HUP; screenrecord --size 1280x720 --bit-rate 4000000 " +
+                "--time-limit $MAX_SECONDS ${quote(remotePath)} </dev/null >/dev/null 2>&1 & echo \$!)"
     }
 }

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import com.smarttvremote.app.data.PairedDevice
+import com.smarttvremote.app.data.RawScreencap
 import com.smarttvremote.app.network.AdbClient
 import com.smarttvremote.app.network.AdbConnectionManager
 import com.smarttvremote.app.network.AdbException
@@ -133,75 +134,16 @@ class TvScreenViewer(
         _state.value = TvScreenState.Off
     }
 
-    /** Raw `screencap`: 3 little-endian u32 (width, height, PixelFormat) + pixels. */
+    /**
+     * Decodes a raw `screencap` frame. The raw header is 12 bytes on Android 9
+     * and older and 16 bytes on Android 10+ (an extra dataspace word, verified
+     * on an Android 14 TV); [RawScreencap] detects the header length from the
+     * payload size and samples straight to preview width.
+     */
     private fun decodeRaw(bytes: ByteArray): Bitmap? {
-        if (bytes.size < RAW_HEADER_BYTES) return null
-        val width = readIntLe(bytes, 0)
-        val height = readIntLe(bytes, 4)
-        val format = readIntLe(bytes, 8)
-        if (width !in 1..MAX_DIMENSION || height !in 1..MAX_DIMENSION) return null
-        val bpp = when (format) {
-            FORMAT_RGBA_8888, FORMAT_RGBX_8888 -> 4
-            FORMAT_RGB_888 -> 3
-            FORMAT_RGB_565 -> 2
-            else -> return null
-        }
-        val pixelCount = width.toLong() * height.toLong()
-        if (pixelCount <= 0L || RAW_HEADER_BYTES + pixelCount * bpp > bytes.size) return null
-        // Decode straight to preview size with nearest sampling. This avoids
-        // allocating a full 4K bitmap and a second IntArray just to scale it
-        // down, so each frame costs far less CPU time and memory on the phone.
-        val outWidth: Int
-        val outHeight: Int
-        if (width > TARGET_WIDTH) {
-            outWidth = TARGET_WIDTH
-            outHeight = ((height.toLong() * TARGET_WIDTH + width / 2) / width).toInt().coerceAtLeast(1)
-        } else {
-            outWidth = width
-            outHeight = height
-        }
-        val xStep = width.toFloat() / outWidth
-        val yStep = height.toFloat() / outHeight
-        val rowStride = width * bpp
-        val pixels = IntArray(outWidth * outHeight)
-        var outIndex = 0
-        for (oy in 0 until outHeight) {
-            val sy = ((oy + 0.5f) * yStep).toInt().coerceIn(0, height - 1)
-            val rowStart = RAW_HEADER_BYTES + sy * rowStride
-            for (ox in 0 until outWidth) {
-                val sx = ((ox + 0.5f) * xStep).toInt().coerceIn(0, width - 1)
-                val offset = rowStart + sx * bpp
-                pixels[outIndex++] = when (bpp) {
-                    4 -> {
-                        val opaque = format == FORMAT_RGBX_8888
-                        val r = bytes[offset].toInt() and 0xFF
-                        val g = bytes[offset + 1].toInt() and 0xFF
-                        val b = bytes[offset + 2].toInt() and 0xFF
-                        val a = if (opaque) 0xFF else bytes[offset + 3].toInt() and 0xFF
-                        (a shl 24) or (r shl 16) or (g shl 8) or b
-                    }
-                    3 -> {
-                        val r = bytes[offset].toInt() and 0xFF
-                        val g = bytes[offset + 1].toInt() and 0xFF
-                        val b = bytes[offset + 2].toInt() and 0xFF
-                        (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-                    }
-                    else -> {
-                        val value = (bytes[offset].toInt() and 0xFF) or
-                            ((bytes[offset + 1].toInt() and 0xFF) shl 8)
-                        val r5 = (value shr 11) and 0x1F
-                        val g6 = (value shr 5) and 0x3F
-                        val b5 = value and 0x1F
-                        val r = (r5 shl 3) or (r5 shr 2)
-                        val g = (g6 shl 2) or (g6 shr 4)
-                        val b = (b5 shl 3) or (b5 shr 2)
-                        (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-                    }
-                }
-            }
-        }
+        val frame = RawScreencap.decode(bytes, TARGET_WIDTH) ?: return null
         return try {
-            Bitmap.createBitmap(pixels, outWidth, outHeight, Bitmap.Config.ARGB_8888)
+            Bitmap.createBitmap(frame.pixels, frame.width, frame.height, Bitmap.Config.ARGB_8888)
         } catch (e: OutOfMemoryError) {
             null
         }
@@ -262,12 +204,6 @@ class TvScreenViewer(
         return sampled > 0 && dark * 100 / sampled < 1
     }
 
-    private fun readIntLe(source: ByteArray, offset: Int): Int =
-        (source[offset].toInt() and 0xFF) or
-            ((source[offset + 1].toInt() and 0xFF) shl 8) or
-            ((source[offset + 2].toInt() and 0xFF) shl 16) or
-            ((source[offset + 3].toInt() and 0xFF) shl 24)
-
     private fun reasonFor(e: AdbException): String = when (e.failure) {
         AdbFailure.UNREACHABLE ->
             "TV debugging isn't reachable. Turn on USB/Network debugging on the TV."
@@ -282,12 +218,6 @@ class TvScreenViewer(
         const val PNG_CAPTURE_CMD = "screencap -p"
         const val CAPTURE_TIMEOUT_MS = 8_000L
         const val TARGET_WIDTH = 960
-        const val RAW_HEADER_BYTES = 12
         const val RAW_MAX_BYTES = 40 * 1024 * 1024
-        const val MAX_DIMENSION = 4096
-        const val FORMAT_RGBA_8888 = 1
-        const val FORMAT_RGBX_8888 = 2
-        const val FORMAT_RGB_888 = 3
-        const val FORMAT_RGB_565 = 4
     }
 }
