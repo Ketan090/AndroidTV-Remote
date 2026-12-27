@@ -19,13 +19,14 @@ import kotlinx.coroutines.launch
  * Controls and reads the TV panel's real brightness over the shared debugging
  * bridge while the remote is connected.
  *
- * The Remote Service v2 protocol pushes volume state but never brightness, and
- * the test TV ignores brightness key codes sent through the Remote Service.
- * Real panel changes therefore go over the approved ADB bridge
- * (`input keyevent KEYCODE_BRIGHTNESS_UP/DOWN`); the readout comes from
- * Android's own `screen_brightness` setting. When debugging hasn't been
- * approved (or the TV doesn't answer), the percentage stays null and the UI
- * shows `--` rather than making up a value.
+ * The Remote Service v2 protocol has no brightness message. Brightness keys
+ * (`KEYCODE_BRIGHTNESS_UP/DOWN`) jump by the TV's own coarse step and some TVs
+ * ignore them completely, so each adjustment is instead applied as a direct
+ * `settings put system screen_brightness` computed from the current value in
+ * exact 1% steps (0..100% mapped onto Android's 0..255 scale). Steps run one at
+ * a time in a queue, so tapping quickly moves 1% at a time instead of racing.
+ * When debugging hasn't been approved (or the TV doesn't answer), the
+ * percentage stays null and the UI shows `--` rather than making up a value.
  */
 class TvBrightnessManager(
     private val session: AdbConnectionManager,
@@ -72,11 +73,11 @@ class TvBrightnessManager(
     }
 
     /**
-     * Queues a real brightness key over the debugging bridge. Works even before
-     * [watch] was started (for example the first tap on a TV that hasn't been
-     * approved yet); [onWaitingForApproval] fires if the TV shows its debugging
-     * dialog. If ADB is unreachable or rejected, [onFailed] is invoked so the
-     * caller can retry through the remote service key.
+     * Queues one real 1% brightness step over the debugging bridge. Works even
+     * before [watch] was started (for example the first tap on a TV that hasn't
+     * been approved yet); [onWaitingForApproval] fires if the TV shows its
+     * debugging dialog. If ADB is unreachable or rejected, [onFailed] is invoked
+     * so the caller can retry through the remote service key.
      *
      * Returns false when the queue rejects the step.
      */
@@ -96,42 +97,38 @@ class TvBrightnessManager(
             for (item in steps) {
                 var sent = false
                 try {
-                    session.withClient(
+                    val output = session.withClient(
                         device = item.device,
                         timeoutMs = AdbClient.AUTH_TIMEOUT_MS,
                         onAuthPrompt = item.onWaitingForApproval,
                     ) { client ->
-                        client.shell(
-                            if (item.up) BRIGHTNESS_UP_CMD else BRIGHTNESS_DOWN_CMD,
-                            timeoutMs = STEP_TIMEOUT_MS,
-                        )
+                        client.shell(brightnessStepCommand(item.up), timeoutMs = STEP_TIMEOUT_MS)
                     }
                     sent = true
+                    val value = TvLevels.brightnessPercent(output)
+                    if (value != null && this@TvBrightnessManager.device?.id == item.device.id) {
+                        _percent.value = value
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     sent = false
                 }
-                if (sent) {
-                    // The TV applies brightness asynchronously; read twice so
-                    // the percentage matches the new panel level.
-                    delay(300)
-                    refreshOnce(item.device)
-                } else {
+                if (!sent) {
                     item.onFailed()
                 }
             }
         }
     }
 
-    /** Re-reads shortly after a brightness key press (the TV applies it async). */
+    /** Re-reads shortly after a key press (the TV applies volume async). */
     fun refresh() {
         val current = device ?: return
         refreshJob?.cancel()
         refreshJob = scope.launch {
-            delay(250)
+            delay(200)
             refreshOnce(current)
-            delay(500)
+            delay(450)
             refreshOnce(current)
         }
     }
@@ -175,14 +172,31 @@ class TvBrightnessManager(
         _volumePercent.value = null
     }
 
-    private companion object {
-        const val READ_SCREEN_BRIGHTNESS = "settings get system screen_brightness"
-        const val READ_VOLUME = "cmd media_session volume --stream 3 --get"
-        const val BRIGHTNESS_UP_CMD = "input keyevent KEYCODE_BRIGHTNESS_UP"
-        const val BRIGHTNESS_DOWN_CMD = "input keyevent KEYCODE_BRIGHTNESS_DOWN"
-        const val READ_TIMEOUT_MS = 4_000L
-        const val STEP_TIMEOUT_MS = 4_000L
-        const val POLL_INTERVAL_MS = 3_000L
-        const val RETRY_INTERVAL_MS = 10_000L
+    companion object {
+        private const val READ_SCREEN_BRIGHTNESS = "settings get system screen_brightness"
+        private const val READ_VOLUME = "cmd media_session volume --stream 3 --get"
+        private const val READ_TIMEOUT_MS = 4_000L
+        private const val STEP_TIMEOUT_MS = 4_000L
+        private const val POLL_INTERVAL_MS = 4_000L
+        private const val RETRY_INTERVAL_MS = 10_000L
+
+        /**
+         * Shell script that reads the live brightness, moves it by exactly one
+         * percent (clamped to 0..100) and writes the matching 0..255 value back.
+         * Running the arithmetic on the TV keeps rapid taps sequential and
+         * avoids rounding drift between the phone and the TV.
+         */
+        internal fun brightnessStepCommand(up: Boolean): String {
+            val delta = if (up) "+ 1" else "- 1"
+            return "v=\$(settings get system screen_brightness); " +
+                "case \"\$v\" in ''|*[!0-9]*) v=128;; esac; " +
+                "p=\$(( (v * 100 + 127) / 255 )); " +
+                "p=\$(( p $delta )); " +
+                "if [ \$p -lt 0 ]; then p=0; fi; " +
+                "if [ \$p -gt 100 ]; then p=100; fi; " +
+                "r=\$(( (p * 255 + 50) / 100 )); " +
+                "settings put system screen_brightness \$r; " +
+                "settings get system screen_brightness"
+        }
     }
 }

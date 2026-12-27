@@ -173,7 +173,7 @@ fun IrRemoteScreen(viewModel: AppViewModel) {
  * Full-screen exact remote. System bars are hidden, the supplied photograph is
  * scaled to the largest size that fits without scrolling, and Back / Settings
  * float in the top corners. Hit regions and the red indicator LED are placed in
- * the photograph's own 450 x 800 coordinate space and scale with it.
+ * the photograph's own 824 x 1464 coordinate space and scale with it.
  */
 @Composable
 private fun ExactRemoteFullscreen(

@@ -144,6 +144,7 @@ import com.smarttvremote.app.connection.QualityScore
 import com.smarttvremote.app.connection.TvAppsState
 import com.smarttvremote.app.connection.MessageTone
 import com.smarttvremote.app.connection.TvNowPlayingState
+import com.smarttvremote.app.connection.TvRecordingState
 import com.smarttvremote.app.connection.TvScreenState
 import com.smarttvremote.app.connection.TvSettingsTarget
 import com.smarttvremote.app.connection.TvState
@@ -270,16 +271,13 @@ fun RemoteScreen(viewModel: AppViewModel) {
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            val statusText = when (connection) {
-                is ConnectionState.Connected -> "Connected"
-                is ConnectionState.Connecting -> "Connecting…"
-                is ConnectionState.Reconnecting -> "Reconnecting…"
-                is ConnectionState.Failed -> "Not connected"
-                ConnectionState.Disconnected -> "Not connected"
-            }
+            // Connection state is shown only as a red/green dot beside the
+            // device name: green when connected, amber while connecting and red
+            // when the TV isn't reachable.
             val statusColor = when (connection) {
                 is ConnectionState.Connected -> MaterialTheme.colorScheme.tertiary
-                is ConnectionState.Reconnecting -> MaterialTheme.colorScheme.secondary
+                is ConnectionState.Connecting, is ConnectionState.Reconnecting ->
+                    MaterialTheme.colorScheme.secondary
                 is ConnectionState.Failed -> MaterialTheme.colorScheme.error
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
@@ -287,7 +285,6 @@ fun RemoteScreen(viewModel: AppViewModel) {
                 deviceName = device?.name?.takeIf { it.isNotBlank() } ?: "Remote",
                 deviceModel = device?.subtitle?.takeIf { it.isNotBlank() && it != device?.host },
                 host = device?.host ?: "No TV",
-                statusText = statusText,
                 statusColor = statusColor,
                 onBack = { viewModel.back() },
                 onIrRemote = { viewModel.openIrRemote() },
@@ -298,10 +295,7 @@ fun RemoteScreen(viewModel: AppViewModel) {
                 is ConnectionState.Connected -> {
                     PowerRow(
                         viewModel = viewModel,
-                        tvState = tvState,
-                        metrics = metrics,
                         haptics = settings.hapticsEnabled,
-                        showStatus = settings.remoteLayout == RemoteLayout.STANDARD,
                         shortcuts = settings.customShortcuts,
                         onLaunchShortcut = { packageName -> viewModel.launchShortcut(packageName) },
                         onEditShortcut = { slot ->
@@ -458,7 +452,6 @@ private fun RemoteTopBar(
     deviceName: String,
     deviceModel: String?,
     host: String,
-    statusText: String,
     statusColor: Color,
     onBack: () -> Unit,
     onIrRemote: () -> Unit,
@@ -485,46 +478,39 @@ private fun RemoteTopBar(
             color = scheme.surfaceVariant.copy(alpha = 0.78f),
             contentColor = scheme.onSurface,
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(statusColor),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     Text(
                         text = deviceName,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(statusColor),
                     )
                     Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = statusColor,
+                        text = listOfNotNull(deviceModel, host).joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        color = scheme.onSurfaceVariant,
                         maxLines = 1,
-                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = listOfNotNull(deviceModel, host).joinToString(" • "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
         IconSurfaceButton(onClick = onIrRemote) {
@@ -697,22 +683,17 @@ private fun FailedConnectionState(viewModel: AppViewModel, state: ConnectionStat
  * Power key row shown above the mode switcher, like the top key of a physical
  * remote. Beside the Power button sit four customizable app shortcuts that
  * default to SmartTube, Open Browser, VLC and NetMirror. Tap one to open the
- * app on the TV; long-press one to choose a different app. In Standard
- * arrangement the measured link quality and live volume sit on the right.
+ * app on the TV; long-press one to choose a different app.
  */
 @Composable
 private fun PowerRow(
     viewModel: AppViewModel,
-    tvState: TvState,
-    metrics: com.smarttvremote.app.connection.ConnectionMetrics,
     haptics: Boolean,
-    showStatus: Boolean,
     shortcuts: List<String>,
     onLaunchShortcut: (String) -> Unit,
     onEditShortcut: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val grade = QualityScore.grade(metrics)
     val slots = AppShortcuts.normalize(shortcuts)
     Row(
         modifier = Modifier
@@ -751,18 +732,6 @@ private fun PowerRow(
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
-        if (showStatus) {
-            VolumeReadout(tvState)
-            StatusPill(
-                text = qualityLabel(grade),
-                tone = when (grade) {
-                    QualityGrade.EXCELLENT -> PillTone.SUCCESS
-                    QualityGrade.GOOD -> PillTone.INFO
-                    QualityGrade.FAIR -> PillTone.WARNING
-                    QualityGrade.POOR -> PillTone.ERROR
-                },
-            )
         }
     }
 }
@@ -1087,38 +1056,6 @@ private fun KeyboardButton(
                 modifier = Modifier.size(24.dp),
             )
         }
-    }
-}
-
-private fun qualityLabel(grade: QualityGrade): String = when (grade) {
-    QualityGrade.EXCELLENT -> "Strong link"
-    QualityGrade.GOOD -> "Good link"
-    QualityGrade.FAIR -> "Fair link"
-    QualityGrade.POOR -> "Unstable link"
-}
-
-@Composable
-private fun VolumeReadout(tvState: TvState) {
-    val volume = tvState.volume ?: return
-    val scheme = MaterialTheme.colorScheme
-    val muted = volume.muted || volume.level == 0
-    val percent = TvLevels.volumePercent(volume.level, volume.max)
-    val level = percent?.let { "$it%" } ?: volume.level.toString()
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(
-            imageVector = if (muted) Lucide.VolumeOff else Lucide.VolumeUp,
-            contentDescription = null,
-            tint = if (volume.muted) scheme.error else scheme.onSurfaceVariant,
-            modifier = Modifier.size(17.dp),
-        )
-        Text(
-            text = if (volume.muted) "Muted · 0%" else "Volume $level",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (volume.muted) scheme.error else scheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -1563,6 +1500,7 @@ private fun MediaTab(
 ) {
     val nowPlaying by viewModel.nowPlaying.collectAsStateWithLifecycle()
     val tvScreen by viewModel.tvScreen.collectAsStateWithLifecycle()
+    val recording by viewModel.tvRecording.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
@@ -1570,6 +1508,8 @@ private fun MediaTab(
         onDispose {
             viewModel.stopNowPlayingWatch()
             viewModel.stopTvScreen()
+            // Leaving the Media tab finishes any running capture and saves it.
+            viewModel.stopTvRecording()
         }
     }
     val dispatchSeek: (Int) -> Unit = remember(viewModel, scope) {
@@ -1633,23 +1573,77 @@ private fun MediaTab(
                 active = false,
                 haptics = haptics,
                 onClick = {
-                    val opened = runCatching {
-                        context.startActivity(
-                            Intent("android.settings.CAST_SETTINGS")
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }.isSuccess
-                    if (!opened) {
-                        viewModel.show(
-                            "This phone has no screen-cast settings.",
-                            MessageTone.ERROR,
-                        )
-                    }
+                    val opened = openSystemScreenCast(context)
+                    viewModel.show(
+                        if (opened) {
+                            "Opened the phone's Cast settings. Pick your TV there to mirror."
+                        } else {
+                            "This phone has no Cast settings screen. Open Quick Settings and tap Cast / Screen cast."
+                        },
+                        if (opened) MessageTone.INFO else MessageTone.ERROR,
+                    )
                 },
                 modifier = Modifier.weight(1f),
             )
         }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val recordingLabel = when (recording) {
+                TvRecordingState.Idle -> "Record screen"
+                TvRecordingState.Starting -> "Starting…"
+                is TvRecordingState.Recording -> "Stop recording"
+                TvRecordingState.Finishing -> "Saving…"
+            }
+            ScreenActionTile(
+                icon = if (recording is TvRecordingState.Recording) Lucide.Stop else Lucide.Video,
+                label = recordingLabel,
+                active = recording !is TvRecordingState.Idle,
+                haptics = haptics,
+                onClick = { viewModel.toggleTvRecording() },
+                modifier = Modifier.weight(1f),
+            )
+            ScreenActionTile(
+                icon = Lucide.Folder,
+                label = "File manager",
+                active = false,
+                haptics = haptics,
+                onClick = { viewModel.openTvFiles() },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (recording is TvRecordingState.Recording) {
+            Text(
+                text = "Recording the TV screen (video only, up to 3 minutes). HDMI/AV inputs won't be captured.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
+}
+
+/**
+ * Opens the phone's own screen-cast settings screen. Android exposes no public
+ * API to start system screen mirroring from a third-party app (that needs a
+ * cloud Cast SDK or an OEM private intent), so the honest action is to open
+ * the phone's Cast / wireless-display page where the user picks the TV.
+ * Returns true only when a real settings activity was resolved and opened.
+ */
+private fun openSystemScreenCast(context: Context): Boolean {
+    val candidates = listOf(
+        "android.settings.CAST_SETTINGS",
+        "android.settings.WIFI_DISPLAY_SETTINGS",
+    )
+    for (action in candidates) {
+        val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Try to start each settings screen directly: an activity that really
+        // opens counts as success, an unresolvable one throws and we move on.
+        if (runCatching { context.startActivity(intent) }.isSuccess) return true
+    }
+    return false
 }
 
 private const val SEEK_STEP_MS = 10_000L
@@ -2215,7 +2209,8 @@ private fun TvScreenViewerOverlay(
                                 val horizontal = abs(dx) >= abs(dy)
                                 onKey(
                                     if (horizontal) {
-                                        if (dx > 0) RemoteKeys.DPAD_RIGHT else RemoteKeys.DPAD_LEFT
+                                        // Inverted horizontal touch control: drag right = Left, drag left = Right.
+                                        if (dx > 0) RemoteKeys.DPAD_LEFT else RemoteKeys.DPAD_RIGHT
                                     } else {
                                         // Inverted vertical touch control: drag down = Up, drag up = Down.
                                         if (dy > 0) RemoteKeys.DPAD_UP else RemoteKeys.DPAD_DOWN
@@ -2254,6 +2249,54 @@ private fun TvScreenViewerOverlay(
                             contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
+                    }
+                    if (state.black && controlsVisible) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "The TV is showing a black frame",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = "Android TV only shares its own apps. HDMI / AV inputs and DRM-protected video stay black in screen capture.",
+                                color = Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                    if (state.fps > 0f) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 10.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF5FD08E)),
+                            )
+                            Text(
+                                text = "${state.fps.roundToInt()} fps",
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
                 }
                 TvScreenState.Starting -> Text(
@@ -2372,9 +2415,9 @@ private fun TvScreenViewerOverlay(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = "Protected video may appear black: the TV hides DRM playback.",
+                        text = "HDMI/AV and DRM-protected video stay black: the TV only shares its own display.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.45f),
+                        color = Color.White.copy(alpha = 0.55f),
                         textAlign = TextAlign.Center,
                     )
                     Row(
@@ -3169,6 +3212,8 @@ private fun TouchpadTab(viewModel: AppViewModel, haptics: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val thresholdPx = with(LocalDensity.current) { 46.dp.toPx() }
     var lastDirection by remember { mutableStateOf<String?>(null) }
+    val haptic = rememberHaptics(haptics)
+    val currentHaptic by rememberUpdatedState(haptic)
 
     // Slow pulse on the hint icon so the pad feels alive without faking input.
     val transition = rememberInfiniteTransition(label = "touchHint")
@@ -3218,22 +3263,25 @@ private fun TouchpadTab(viewModel: AppViewModel, haptics: Boolean) {
                             if (now - lastSentAt < 65L) return@detectDragGestures
                             if (abs(accX) >= thresholdPx || abs(accY) >= thresholdPx) {
                                 if (abs(accX) >= abs(accY)) {
-                                    val right = accX > 0f
+                                    // Inverted horizontal touch control: drag right = Left, drag left = Right.
+                                    val dragRight = accX > 0f
+                                    currentHaptic()
                                     viewModel.keyTap(
-                                        if (right) RemoteKeys.DPAD_RIGHT else RemoteKeys.DPAD_LEFT,
+                                        if (dragRight) RemoteKeys.DPAD_LEFT else RemoteKeys.DPAD_RIGHT,
                                     )
                                     accX = 0f
                                     accY = 0f
-                                    lastDirection = if (right) "→ right" else "← left"
+                                    lastDirection = if (dragRight) "left" else "right"
                                 } else {
                                     // Inverted vertical touch control: drag down = Up, drag up = Down.
                                     val up = accY > 0f
+                                    currentHaptic()
                                     viewModel.keyTap(
                                         if (up) RemoteKeys.DPAD_UP else RemoteKeys.DPAD_DOWN,
                                     )
                                     accX = 0f
                                     accY = 0f
-                                    lastDirection = if (up) "↑ up" else "↓ down"
+                                    lastDirection = if (up) "up" else "down"
                                 }
                                 lastSentAt = now
                             }
@@ -3243,6 +3291,7 @@ private fun TouchpadTab(viewModel: AppViewModel, haptics: Boolean) {
                 .pointerInput(viewModel) {
                     detectTapGestures(
                         onTap = {
+                            currentHaptic()
                             viewModel.keyTap(RemoteKeys.DPAD_CENTER)
                             lastDirection = "OK"
                         },

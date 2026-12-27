@@ -1,6 +1,11 @@
 package com.smarttvremote.app.ui.components
 
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -49,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -170,11 +176,10 @@ fun SectionTitle(
 @Composable
 fun rememberHaptics(enabled: Boolean): () -> Unit {
     val view = LocalView.current
-    return remember(enabled, view) {
+    val context = LocalContext.current
+    return remember(enabled, view, context) {
         {
-            if (enabled) {
-                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            }
+            if (enabled) playHaptic(view, context, HapticFeedbackConstants.VIRTUAL_KEY, clockTick = false)
         }
     }
 }
@@ -189,14 +194,50 @@ fun rememberHaptics(enabled: Boolean): () -> Unit {
 @Composable
 fun rememberRockerTick(enabled: Boolean): () -> Unit {
     val view = LocalView.current
-    return remember(enabled, view) {
+    val context = LocalContext.current
+    return remember(enabled, view, context) {
         {
-            if (enabled) {
-                val ticked = view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                if (!ticked) {
-                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                }
-            }
+            if (enabled) playHaptic(view, context, HapticFeedbackConstants.CLOCK_TICK, clockTick = true)
+        }
+    }
+}
+
+/**
+ * Plays one haptic tick for an in-app control when the user turned haptics on.
+ *
+ * Android 13+ can ignore the phone's global touch-feedback switch
+ * ([HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING]) so the app's own
+ * Haptics mode really vibrates even when system touch feedback is off. On older
+ * versions [View.performHapticFeedback] is silently dropped when the global
+ * switch is off, so the Vibrator is used directly as the reliable path.
+ */
+private fun playHaptic(
+    view: View,
+    context: Context,
+    constant: Int,
+    clockTick: Boolean,
+) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val played = runCatching {
+            view.performHapticFeedback(constant, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING)
+        }.getOrDefault(false)
+        if (played) return
+    }
+    val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+    if (!vibrator.hasVibrator()) return
+    val durationMs = when {
+        clockTick -> 8L
+        constant == HapticFeedbackConstants.LONG_PRESS -> 24L
+        else -> 14L
+    }
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(
+                VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(durationMs)
         }
     }
 }

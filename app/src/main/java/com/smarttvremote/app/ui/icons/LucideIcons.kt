@@ -319,6 +319,46 @@ object Lucide {
         "square",
         "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
     )
+    val Folder = strokeIcon(
+        "folder",
+        "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
+    )
+    val FileText = strokeIcon(
+        "file-text",
+        "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+        "M14 2v4a2 2 0 0 0 2 2h4",
+        "M10 9H8",
+        "M16 13H8",
+        "M16 17H8",
+    )
+    val Pencil = strokeIcon(
+        "pencil",
+        "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z",
+        "m15 5 4 4",
+    )
+    val Share = strokeIcon(
+        "share",
+        "M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8",
+        "m16 6-4-4-4 4",
+        "M12 2v13",
+    )
+    val Download = strokeIcon(
+        "download",
+        "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+        "m7 10 5 5 5-5",
+        "M12 15V3",
+    )
+    val Upload = strokeIcon(
+        "upload",
+        "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+        "m17 8-5-5-5 5",
+        "M12 3v12",
+    )
+    val Video = strokeIcon(
+        "video",
+        "m22 8-6 4 6 4V8Z",
+        "M14 6H4a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2z",
+    )
     val Record = filledIcon(
         "circle",
         "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z",

@@ -113,6 +113,7 @@ fun AppRoot(viewModel: AppViewModel) {
                             is Screen.IrRemote -> "ir-remote"
                             is Screen.Apps -> "apps"
                             is Screen.Settings -> "settings"
+                            is Screen.TvFiles -> "tv-files"
                         }
                     },
                     label = "screenTransition",
@@ -132,6 +133,7 @@ fun AppRoot(viewModel: AppViewModel) {
                         is Screen.IrRemote -> IrRemoteScreen(viewModel)
                         is Screen.Apps -> AppsScreen(viewModel)
                         is Screen.Settings -> SettingsScreen(viewModel)
+                        is Screen.TvFiles -> TvFilesScreen(viewModel)
                     }
                 }
             }

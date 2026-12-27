@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Files pulled from the TV for the Android share sheet. -->
+    <cache-path name="tv_share" path="tv-share/" />
+</paths>

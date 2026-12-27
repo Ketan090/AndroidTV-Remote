@@ -8,7 +8,7 @@ import org.junit.Test
 
 /**
  * Locks down the tappable layout of the exact Tata Play remote photograph:
- * every mapped button must stay inside the 450 x 800 image, regions must not
+ * every mapped button must stay inside the 824 x 1464 image, regions must not
  * overlap, and only verified RC6 keys may send IR.
  */
 class TataPlayExactRemoteTest {
@@ -93,22 +93,21 @@ class TataPlayExactRemoteTest {
         val p = TataPlayExactRemote.Placement.fillHeight(1440f, 3120f)
         assertEquals(3120f, p.height, 0.01f)
         assertEquals(0f, p.offsetY, 0.01f)
-        assertEquals(3.9f, p.scale, 0.001f)
+        assertEquals(3120f / 1464f, p.scale, 0.0001f)
         // Same aspect ratio: width scales by the exact same factor, no stretch.
-        assertEquals(1755f, p.width, 0.01f)
-        assertEquals(450f / 800f, p.width / p.height, 0.0001f)
+        assertEquals(824f * (3120f / 1464f), p.width, 0.01f)
+        assertEquals(824f / 1464f, p.width / p.height, 0.0001f)
         // Wider than the screen, so the transparent side margins crop equally.
-        assertEquals(-157.5f, p.offsetX, 0.01f)
-        // Remote body (x 85..363 in the photo) is centred on the screen.
-        val bodyCenter = (p.x(85f) + p.x(363f)) / 2f
-        assertEquals(p.x(224f), bodyCenter, 0.01f)
-        assertEquals(716.1f, bodyCenter, 0.5f)
-        assertTrue("body centred", kotlin.math.abs(bodyCenter - 720f) < 5f)
-        assertTrue("body left on screen", p.x(85f) >= 0f)
-        assertTrue("body right on screen", p.x(363f) <= 1440f)
+        assertEquals(-158.03f, p.offsetX, 0.05f)
+        // Remote body (x 184..640 in the HD cutout) is centred on the screen.
+        val bodyCenter = (p.x(184f) + p.x(640f)) / 2f
+        assertEquals(p.x(412f), bodyCenter, 0.01f)
+        assertTrue("body centred", kotlin.math.abs(bodyCenter - 720f) < 1.5f)
+        assertTrue("body left on screen", p.x(184f) >= 0f)
+        assertTrue("body right on screen", p.x(641f) <= 1440f)
         // Red LED stays at the physical spot, top-centre above AV.
-        assertEquals(720f, p.x(TataPlayExactRemote.LED_X), 0.01f)
-        assertEquals(97.5f, p.y(TataPlayExactRemote.LED_Y), 0.01f)
+        assertEquals(724.26f, p.x(TataPlayExactRemote.LED_X), 0.05f)
+        assertEquals(165.16f, p.y(TataPlayExactRemote.LED_Y), 0.05f)
     }
 
     @Test
@@ -116,13 +115,13 @@ class TataPlayExactRemoteTest {
         val wide = TataPlayExactRemote.Placement.fillHeight(2000f, 1000f)
         assertEquals(1000f, wide.height, 0.01f)
         assertEquals(0f, wide.offsetY, 0.01f)
-        assertEquals(1.25f, wide.scale, 0.001f)
-        assertEquals(562.5f, wide.width, 0.01f)
-        assertEquals(450f / 800f, wide.width / wide.height, 0.0001f)
+        assertEquals(1000f / 1464f, wide.scale, 0.0001f)
+        assertEquals(824f * (1000f / 1464f), wide.width, 0.01f)
+        assertEquals(824f / 1464f, wide.width / wide.height, 0.0001f)
         // Centred horizontally with side margins.
-        assertEquals((2000f - 562.5f) / 2f, wide.offsetX, 0.01f)
+        assertEquals((2000f - 562.84f) / 2f, wide.offsetX, 0.05f)
         assertEquals(wide.offsetX + wide.width, wide.x(TataPlayExactRemote.IMAGE_WIDTH), 0.01f)
-        assertEquals(1281.25f, wide.x(TataPlayExactRemote.IMAGE_WIDTH), 0.01f)
+        assertEquals(1281.42f, wide.x(TataPlayExactRemote.IMAGE_WIDTH), 0.05f)
     }
 
     @Test
@@ -133,7 +132,7 @@ class TataPlayExactRemoteTest {
         assertTrue(x - r >= 0f && x + r <= TataPlayExactRemote.IMAGE_WIDTH)
         assertTrue(y - r >= 0f && y + r <= TataPlayExactRemote.IMAGE_HEIGHT)
         // Centred above the AV key, between the TV power and red power keys.
-        assertEquals(225f, x, 5f)
+        assertEquals(414f, x, 1.5f)
         assertTrue("LED above AV", y + r <= hotspots.first { it.id == "av" }.cy - hotspots.first { it.id == "av" }.ry + 1f)
         hotspots.forEach { spot ->
             val overlapX = kotlin.math.abs(x - spot.cx) < r + spot.rx

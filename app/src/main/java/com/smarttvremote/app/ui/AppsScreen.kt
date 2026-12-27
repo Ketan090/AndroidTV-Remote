@@ -2,6 +2,7 @@ package com.smarttvremote.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +46,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -76,6 +80,7 @@ fun AppsScreen(viewModel: AppViewModel) {
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val device by viewModel.activeDevice.collectAsStateWithLifecycle()
     val tvApps by viewModel.tvApps.collectAsStateWithLifecycle()
+    val appIcons by viewModel.tvAppIcons.collectAsStateWithLifecycle()
     val installState by viewModel.installState.collectAsStateWithLifecycle()
     val uninstalling by viewModel.uninstallingPackages.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -103,6 +108,18 @@ fun AppsScreen(viewModel: AppViewModel) {
             (state is TvAppsState.Loaded && state.deviceId != id) ||
             (state is TvAppsState.Error && state.deviceId != id)
         if (needsLoad) viewModel.loadTvApps()
+    }
+
+    // Pull real launcher icons for the loaded app list while this screen is
+    // open. Cached PNGs appear instantly on later visits.
+    LaunchedEffect(tvApps, connected?.deviceId, settings.adbApprovedDeviceId) {
+        val id = connected?.deviceId ?: return@LaunchedEffect
+        if (settings.adbApprovedDeviceId != id) return@LaunchedEffect
+        val state = tvApps
+        if (state is TvAppsState.Loaded && state.deviceId == id) viewModel.loadTvAppIcons()
+    }
+    DisposableEffect(Unit) {
+        onDispose { viewModel.stopTvAppIcons() }
     }
 
     RemoteBackground {
@@ -153,6 +170,7 @@ fun AppsScreen(viewModel: AppViewModel) {
                         is TvAppsState.Loaded -> if (state.deviceId == connected.deviceId) {
                             TvAppsList(
                                 apps = state.apps,
+                                icons = appIcons,
                                 filter = appFilter,
                                 onFilterChange = { appFilter = it.take(40) },
                                 uninstalling = uninstalling,
@@ -475,6 +493,7 @@ private fun TvAppsErrorCard(message: String, onRetry: () -> Unit) {
 @Composable
 private fun TvAppsList(
     apps: List<TvApp>,
+    icons: Map<String, android.graphics.Bitmap>,
     filter: String,
     onFilterChange: (String) -> Unit,
     uninstalling: Set<String>,
@@ -540,6 +559,7 @@ private fun TvAppsList(
             filtered.forEach { app ->
                 TvAppRow(
                     app = app,
+                    icon = icons[app.packageName],
                     uninstalling = app.packageName in uninstalling,
                     onLaunch = { onLaunch(app) },
                     onUninstall = { onUninstall(app) },
@@ -552,6 +572,7 @@ private fun TvAppsList(
 @Composable
 private fun TvAppRow(
     app: TvApp,
+    icon: android.graphics.Bitmap?,
     uninstalling: Boolean,
     onLaunch: () -> Unit,
     onUninstall: () -> Unit,
@@ -577,13 +598,24 @@ private fun TvAppRow(
                 .background(accent.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = appMonogram(app.label),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = accent,
-                maxLines = 1,
-            )
+            if (icon != null) {
+                Image(
+                    bitmap = icon.asImageBitmap(),
+                    contentDescription = "${app.label} icon",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(13.dp)),
+                )
+            } else {
+                Text(
+                    text = appMonogram(app.label),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    maxLines = 1,
+                )
+            }
         }
         Column(Modifier.weight(1f)) {
             Text(

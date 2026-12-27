@@ -1,6 +1,7 @@
 package com.smarttvremote.app.ui
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,7 +11,10 @@ import com.smarttvremote.app.connection.ConnectionState
 import com.smarttvremote.app.connection.MessageTone
 import com.smarttvremote.app.connection.QualityScore
 import com.smarttvremote.app.connection.TvAppsState
+import com.smarttvremote.app.connection.TvFileOpState
+import com.smarttvremote.app.connection.TvFilesState
 import com.smarttvremote.app.connection.TvNowPlayingState
+import com.smarttvremote.app.connection.TvRecordingState
 import com.smarttvremote.app.connection.TvScreenState
 import com.smarttvremote.app.connection.TvSettingsTarget
 import com.smarttvremote.app.connection.UiMessage
@@ -20,6 +24,9 @@ import com.smarttvremote.app.data.PairedDevice
 import com.smarttvremote.app.data.RemoteLayout
 import com.smarttvremote.app.data.ThemeMode
 import com.smarttvremote.app.data.TvApp
+import com.smarttvremote.app.data.TvFileEntry
+import com.smarttvremote.app.data.TvFiles
+import com.smarttvremote.app.data.TvTextFileState
 import com.smarttvremote.app.data.TvAppLabels
 import com.smarttvremote.app.data.seekKeySteps
 import com.smarttvremote.app.ir.IrTransmission
@@ -63,6 +70,7 @@ sealed interface Screen {
     data object IrRemote : Screen
     data object Apps : Screen
     data object Settings : Screen
+    data object TvFiles : Screen
 }
 
 enum class PairingPhase { CONNECTING, AWAITING_CODE, VERIFYING, SUCCESS, FAILED }
@@ -106,9 +114,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val tvApps: StateFlow<TvAppsState> = container.tvApps.state
     val installState: StateFlow<ApkInstallState> = container.tvApps.installState
     val uninstallingPackages: StateFlow<Set<String>> = container.tvApps.uninstallingPackages
+    /** Real launcher icons pulled from the TV's APKs, keyed by package name. */
+    val tvAppIcons: StateFlow<Map<String, Bitmap>> = container.tvApps.icons
     val nowPlaying: StateFlow<TvNowPlayingState> = container.nowPlaying.state
     /** Live TV screen preview shown under the Media tab's player card. */
     val tvScreen: StateFlow<TvScreenState> = container.tvScreen.state
+    val tvRecording: StateFlow<TvRecordingState> = container.tvRecorder.state
+    /** TV file browser state over the debugging bridge. */
+    val tvFiles: StateFlow<TvFilesState> = container.tvFiles.state
+    val tvFileOp: StateFlow<TvFileOpState> = container.tvFiles.op
+    val tvTextFile: StateFlow<TvTextFileState> = container.tvFiles.text
     /** Real TV brightness percentage (0..100), or null until ADB reports it. */
     val brightnessPercent: StateFlow<Int?> = container.brightness.percent
     /** Fallback TV volume percentage read over ADB when the TV pushes none. */
@@ -170,6 +185,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             container.discovery.errors.collect { show(it, MessageTone.ERROR) }
         }
+        viewModelScope.launch {
+            container.tvFiles.messages.collect { _messages.emit(it) }
+        }
+        viewModelScope.launch {
+            container.tvRecorder.messages.collect { _messages.emit(it) }
+        }
         // Open the keyboard box whenever the TV asks for text input
         // (remote_ime_show_request) while connected.
         viewModelScope.launch {
@@ -228,13 +249,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         container.tvApps.cancelLoad()
+        container.tvApps.cancelIconLoad()
         container.tvApps.cancelSettings()
         container.tvApps.cancelInstall()
         container.tvApps.cancelUninstalls()
+        container.tvFiles.stop()
         container.nowPlaying.stop()
         container.tvScreen.stop()
         container.brightness.stop()
-        container.adbConnection.close()
+        if (container.tvRecorder.isActive) {
+            // Let the recorder stop the TV capture and pull the MP4 before the
+            // debugging socket closes; otherwise keep the old immediate close.
+            viewModelScope.launch {
+                container.tvRecorder.stopAndWait()
+                container.adbConnection.close()
+            }
+        } else {
+            container.adbConnection.close()
+        }
         container.connection.onBackground()
     }
 
@@ -718,6 +750,94 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ------------------------------------------------------------------
+    // TV file manager, screen recorder and app icons
+    // ------------------------------------------------------------------
+
+    fun openTvFiles() {
+        navigate(Screen.TvFiles)
+    }
+
+    /** Loads the folder at [path] (or /sdcard) on the active TV. */
+    fun openTvFolder(path: String?) {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        container.tvFiles.open(device, path ?: TvFiles.ROOT)
+    }
+
+    fun refreshTvFolder() {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        container.tvFiles.refresh(device)
+    }
+
+    fun openTvTextFile(entry: TvFileEntry) {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        container.tvFiles.openText(device, entry)
+    }
+
+    fun closeTvTextFile() = container.tvFiles.closeText()
+
+    fun saveTvTextFile(path: String, name: String, content: String) {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        container.tvFiles.saveText(device, path, name, content)
+    }
+
+    fun createTvFolder(dir: String, name: String) {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        container.tvFiles.createFolder(device, dir, name)
+    }
+
+    fun renameTvFile(entry: TvFileEntry, newName: String) {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        container.tvFiles.rename(device, entry, newName)
+    }
+
+    fun deleteTvFile(entry: TvFileEntry) {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        container.tvFiles.delete(device, entry)
+    }
+
+    fun uploadFileToTv(dir: String, uri: Uri) {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        container.tvFiles.upload(device, dir, uri)
+    }
+
+    fun downloadTvFile(entry: TvFileEntry) {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        container.tvFiles.download(device, entry)
+    }
+
+    fun shareTvFile(entry: TvFileEntry) {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        container.tvFiles.share(device, entry)
+    }
+
+    fun stopTvFiles() = container.tvFiles.stop()
+
+    /** Starts or stops the TV screen recording (saving the MP4 on stop). */
+    fun toggleTvRecording() {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        when (container.tvRecorder.state.value) {
+            TvRecordingState.Idle -> container.tvRecorder.start(device)
+            is TvRecordingState.Recording -> container.tvRecorder.stop()
+            else -> Unit
+        }
+    }
+
+    fun stopTvRecording() {
+        if (container.tvRecorder.state.value is TvRecordingState.Recording) {
+            container.tvRecorder.stop()
+        }
+    }
+
+    fun loadTvAppIcons() {
+        val device = activeDevice.value ?: devices.value.firstOrNull() ?: return
+        val loaded = container.tvApps.state.value as? TvAppsState.Loaded ?: return
+        if (loaded.deviceId != device.id) return
+        container.tvApps.loadIcons(device, loaded.apps)
+    }
+
+    fun stopTvAppIcons() = container.tvApps.cancelIconLoad()
+
+    // ------------------------------------------------------------------
     // Custom app shortcuts and microphone prompt
     // ------------------------------------------------------------------
 
@@ -917,13 +1037,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         scanJob?.cancel()
         container.discovery.stop()
         container.tvApps.cancelLoad()
+        container.tvApps.cancelIconLoad()
         container.tvApps.cancelSettings()
         container.tvApps.cancelInstall()
         container.tvApps.cancelUninstalls()
+        container.tvFiles.stop()
         container.nowPlaying.stop()
         container.tvScreen.stop()
         container.brightness.stop()
-        container.adbConnection.close()
+        if (container.tvRecorder.isActive) {
+            // Finish and save a running TV recording before closing the bridge.
+            container.scope.launch {
+                container.tvRecorder.stopAndWait()
+                container.adbConnection.close()
+            }
+        } else {
+            container.adbConnection.close()
+        }
         container.connection.onBackground()
     }
 

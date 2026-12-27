@@ -286,14 +286,51 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     )
                 }
 
-                SpacerHeight(6.dp)
-                Text(
-                    text = "Smart TV Remote ${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                SectionTitle("About", modifier = Modifier.padding(top = 6.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Tv,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "Smart TV Remote",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = "Version ${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    SpacerHeight(12.dp)
+                    Text(
+                        text = "Built by Ketan Mahajan",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    SpacerHeight(4.dp)
+                    Text(
+                        text = "A phone-only remote for Android TV / Google TV and Tata Play HD. Everything runs on your phone and local network: no cloud, accounts, ads or analytics.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                SpacerHeight(10.dp)
             }
         }
     }

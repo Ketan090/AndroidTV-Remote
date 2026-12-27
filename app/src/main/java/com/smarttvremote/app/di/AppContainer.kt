@@ -5,8 +5,10 @@ import android.os.Build
 import com.smarttvremote.app.BuildConfig
 import com.smarttvremote.app.connection.ConnectionManager
 import com.smarttvremote.app.connection.TvAppsManager
+import com.smarttvremote.app.connection.TvFileManager
 import com.smarttvremote.app.connection.TvBrightnessManager
 import com.smarttvremote.app.connection.TvNowPlayingManager
+import com.smarttvremote.app.connection.TvScreenRecorder
 import com.smarttvremote.app.connection.TvScreenViewer
 import com.smarttvremote.app.data.DeviceRepository
 import com.smarttvremote.app.ir.IrRemoteController
@@ -80,7 +82,7 @@ class AppContainer(context: Context) {
     val tvApps = TvAppsManager(
         session = adbConnection,
         scope = scope,
-        contentResolver = appContext.contentResolver,
+        context = appContext,
         installWorkDir = java.io.File(appContext.cacheDir, "tv-install"),
     )
 
@@ -98,6 +100,20 @@ class AppContainer(context: Context) {
 
     /** Streams the TV's screen to the phone while the Media preview is open. */
     val tvScreen = TvScreenViewer(
+        session = adbConnection,
+        scope = scope,
+    )
+
+    /** Records the TV screen with the TV's own screenrecord and saves the MP4. */
+    val tvRecorder = TvScreenRecorder(
+        context = appContext,
+        session = adbConnection,
+        scope = scope,
+    )
+
+    /** Browses, edits, sends and receives files on the TV over ADB. */
+    val tvFiles = TvFileManager(
+        context = appContext,
         session = adbConnection,
         scope = scope,
     )
