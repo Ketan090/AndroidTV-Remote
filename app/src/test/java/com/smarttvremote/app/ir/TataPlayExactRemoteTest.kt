@@ -88,40 +88,61 @@ class TataPlayExactRemoteTest {
     }
 
     @Test
-    fun portraitPhoneFillsTopEdgeToBottomEdgeAndStaysCentred() {
+    fun portraitPhoneCentresRemoteVerticallyAndHorizontally() {
         // 1440 x 3120 px portrait phone.
-        val p = TataPlayExactRemote.Placement.fillHeight(1440f, 3120f)
-        assertEquals(3120f, p.height, 0.01f)
-        assertEquals(0f, p.offsetY, 0.01f)
-        assertEquals(3120f / 1464f, p.scale, 0.0001f)
-        // Same aspect ratio: width scales by the exact same factor, no stretch.
-        assertEquals(824f * (3120f / 1464f), p.width, 0.01f)
+        val viewportW = 1440f
+        val viewportH = 3120f
+        val p = TataPlayExactRemote.Placement.fitCentered(viewportW, viewportH)
+        val contentWidth = TataPlayExactRemote.CONTENT_RIGHT - TataPlayExactRemote.CONTENT_LEFT
+        val contentHeight = TataPlayExactRemote.CONTENT_BOTTOM - TataPlayExactRemote.CONTENT_TOP
+        val expectedScale = minOf(
+            viewportW * (1f - 2f * TataPlayExactRemote.FIT_MARGIN_FRACTION) / contentWidth,
+            viewportH * (1f - 2f * TataPlayExactRemote.FIT_MARGIN_FRACTION) / contentHeight,
+        )
+        assertEquals(expectedScale, p.scale, 0.0001f)
+        // Same aspect ratio: image scales uniformly, no stretch.
         assertEquals(824f / 1464f, p.width / p.height, 0.0001f)
-        // Wider than the screen, so the transparent side margins crop equally.
-        assertEquals(-158.03f, p.offsetX, 0.05f)
-        // Remote body (x 184..640 in the HD cutout) is centred on the screen.
-        val bodyCenter = (p.x(184f) + p.x(640f)) / 2f
-        assertEquals(p.x(412f), bodyCenter, 0.01f)
-        assertTrue("body centred", kotlin.math.abs(bodyCenter - 720f) < 1.5f)
-        assertTrue("body left on screen", p.x(184f) >= 0f)
-        assertTrue("body right on screen", p.x(641f) <= 1440f)
+        // Visible remote body is centred in both axes.
+        val bodyLeft = p.x(TataPlayExactRemote.CONTENT_LEFT)
+        val bodyRight = p.x(TataPlayExactRemote.CONTENT_RIGHT)
+        val bodyTop = p.y(TataPlayExactRemote.CONTENT_TOP)
+        val bodyBottom = p.y(TataPlayExactRemote.CONTENT_BOTTOM)
+        assertEquals(viewportW / 2f, (bodyLeft + bodyRight) / 2f, 0.05f)
+        assertEquals(viewportH / 2f, (bodyTop + bodyBottom) / 2f, 0.05f)
+        // Equal top and bottom margins, and equal left and right margins.
+        assertEquals(bodyTop, viewportH - bodyBottom, 0.05f)
+        assertEquals(bodyLeft, viewportW - bodyRight, 0.05f)
+        assertEquals(viewportH * TataPlayExactRemote.FIT_MARGIN_FRACTION, bodyTop, 0.05f)
+        assertTrue("body fully visible horizontally", bodyLeft > 0f && bodyRight < viewportW)
+        assertTrue("body fully visible vertically", bodyTop > 0f && bodyBottom < viewportH)
         // Red LED stays at the physical spot, top-centre above AV.
-        assertEquals(724.26f, p.x(TataPlayExactRemote.LED_X), 0.05f)
-        assertEquals(165.16f, p.y(TataPlayExactRemote.LED_Y), 0.05f)
+        assertEquals(720f + 1.5f * p.scale, p.x(TataPlayExactRemote.LED_X), 0.05f)
+        assertEquals(1560f - 633f * p.scale, p.y(TataPlayExactRemote.LED_Y), 0.05f)
     }
 
     @Test
-    fun wideViewportKeepsWholeRemoteVisibleTopToBottomCentred() {
-        val wide = TataPlayExactRemote.Placement.fillHeight(2000f, 1000f)
-        assertEquals(1000f, wide.height, 0.01f)
-        assertEquals(0f, wide.offsetY, 0.01f)
-        assertEquals(1000f / 1464f, wide.scale, 0.0001f)
-        assertEquals(824f * (1000f / 1464f), wide.width, 0.01f)
+    fun wideViewportCentresWholeRemoteWithEqualMargins() {
+        val viewportW = 2000f
+        val viewportH = 1000f
+        val wide = TataPlayExactRemote.Placement.fitCentered(viewportW, viewportH)
+        val contentWidth = TataPlayExactRemote.CONTENT_RIGHT - TataPlayExactRemote.CONTENT_LEFT
+        val contentHeight = TataPlayExactRemote.CONTENT_BOTTOM - TataPlayExactRemote.CONTENT_TOP
+        val expectedScale = minOf(
+            viewportW * (1f - 2f * TataPlayExactRemote.FIT_MARGIN_FRACTION) / contentWidth,
+            viewportH * (1f - 2f * TataPlayExactRemote.FIT_MARGIN_FRACTION) / contentHeight,
+        )
+        assertEquals(expectedScale, wide.scale, 0.0001f)
         assertEquals(824f / 1464f, wide.width / wide.height, 0.0001f)
-        // Centred horizontally with side margins.
-        assertEquals((2000f - 562.84f) / 2f, wide.offsetX, 0.05f)
+        // Height-limited on a wide viewport: top and bottom margins match.
+        val bodyTop = wide.y(TataPlayExactRemote.CONTENT_TOP)
+        val bodyBottom = wide.y(TataPlayExactRemote.CONTENT_BOTTOM)
+        assertEquals(viewportH * TataPlayExactRemote.FIT_MARGIN_FRACTION, bodyTop, 0.05f)
+        assertEquals(viewportH * TataPlayExactRemote.FIT_MARGIN_FRACTION, viewportH - bodyBottom, 0.05f)
+        assertEquals(viewportH / 2f, (bodyTop + bodyBottom) / 2f, 0.05f)
+        val bodyLeft = wide.x(TataPlayExactRemote.CONTENT_LEFT)
+        val bodyRight = wide.x(TataPlayExactRemote.CONTENT_RIGHT)
+        assertEquals(viewportW / 2f, (bodyLeft + bodyRight) / 2f, 0.05f)
         assertEquals(wide.offsetX + wide.width, wide.x(TataPlayExactRemote.IMAGE_WIDTH), 0.01f)
-        assertEquals(1281.42f, wide.x(TataPlayExactRemote.IMAGE_WIDTH), 0.05f)
     }
 
     @Test

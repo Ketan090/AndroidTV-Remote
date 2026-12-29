@@ -84,10 +84,11 @@ import kotlinx.coroutines.delay
  * controls are offered.
  *
  * With an emitter, the mode is chosen in Settings > IR remote:
- *  - Exact: the supplied Tata Play remote photograph fills the screen edge to
- *    edge (system bars hidden, no scrolling), Back and Settings float in the
- *    top corners, verified hit regions sit over the photo's buttons, and the
- *    red indicator LED blinks on every successful send.
+ *  - Exact: the supplied Tata Play remote photograph is fitted to the screen
+ *    with a small margin and centred vertically and horizontally (system bars
+ *    hidden, no scrolling), Back and Settings float in the top corners,
+ *    verified hit regions sit over the photo's buttons, and the red indicator
+ *    LED blinks on every successful send.
  *  - Keys: the full grouped list of all 40 verified RC6 keys.
  */
 @Composable
@@ -171,9 +172,10 @@ fun IrRemoteScreen(viewModel: AppViewModel) {
 
 /**
  * Full-screen exact remote. System bars are hidden, the supplied photograph is
- * scaled to the largest size that fits without scrolling, and Back / Settings
- * float in the top corners. Hit regions and the red indicator LED are placed in
- * the photograph's own 824 x 1464 coordinate space and scale with it.
+ * scaled to fit with a small margin and the remote body is centred vertically
+ * and horizontally without scrolling; Back / Settings float in the top corners.
+ * Hit regions and the red indicator LED are placed in the photograph's own
+ * 824 x 1464 coordinate space and scale with it.
  */
 @Composable
 private fun ExactRemoteFullscreen(
@@ -216,25 +218,20 @@ private fun ExactRemoteFullscreen(
 
     RemoteBackground {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            // Fill top edge to bottom edge with the photograph's own aspect
-            // ratio, centred horizontally: on a portrait phone only the
-            // transparent side margins crop; on a wide viewport the whole
-            // remote stays visible with side margins.
-            val placement = TataPlayExactRemote.Placement.fillHeight(
+            // Fit the remote with a small margin and centre its visible body
+            // vertically and horizontally. The cutout's transparent side
+            // padding may extend past the screen edge; nothing is stretched.
+            val placement = TataPlayExactRemote.Placement.fitCentered(
                 maxWidth.value,
                 maxHeight.value,
             )
-            val photoAspect = TataPlayExactRemote.IMAGE_WIDTH / TataPlayExactRemote.IMAGE_HEIGHT
-            val viewportAspect = maxWidth / maxHeight
             Image(
                 painter = painterResource(R.drawable.tataplay_remote_exact),
                 contentDescription = "Exact Tata Play remote",
-                contentScale = if (viewportAspect >= photoAspect) {
-                    ContentScale.Fit
-                } else {
-                    ContentScale.Crop
-                },
-                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier
+                    .offset(x = placement.offsetX.dp, y = placement.offsetY.dp)
+                    .size(width = placement.width.dp, height = placement.height.dp),
             )
 
             // Red indicator LED at the top-centre of the remote: dim when

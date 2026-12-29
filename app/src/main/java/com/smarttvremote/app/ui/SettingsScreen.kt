@@ -210,7 +210,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     SpacerHeight(8.dp)
                     Text(
                         text = if (settings.irRemoteMode == IrRemoteMode.EXACT) {
-                            "Exact shows the supplied remote photo full screen, with Back and Settings in the top corners and a red indicator LED that blinks on every send."
+                            "Exact shows the supplied remote photo centred vertically and horizontally, with Back and Settings in the top corners and a red indicator LED that blinks on every send."
                         } else {
                             "Keys shows the grouped list of all 40 Tata Play RC6 keys."
                         },

@@ -36,6 +36,20 @@ object TataPlayExactRemote {
     const val LED_RADIUS = 14.5f
 
     /**
+     * Visible remote body inside the 824 x 1464 cutout (alpha bounds of
+     * `tataplay_remote_exact.png`: x 184..641, y 30..1391). The surrounding
+     * pixels are transparent padding, so centring and sizing use these bounds
+     * to place the actual remote at the centre of the screen.
+     */
+    const val CONTENT_LEFT = 184f
+    const val CONTENT_RIGHT = 641f
+    const val CONTENT_TOP = 30f
+    const val CONTENT_BOTTOM = 1391f
+
+    /** Margin left on every side of the visible remote in Exact mode. */
+    const val FIT_MARGIN_FRACTION = 0.06f
+
+    /**
      * Photograph buttons. The supplied remote also has a top-left TV power key
      * and an AV key; neither has a verified function in the public Tata Play
      * RC6 code set, so they show an explanation instead of guessing a code.
@@ -105,13 +119,14 @@ object TataPlayExactRemote {
     /**
      * Where the photograph is drawn inside a viewport.
      *
-     * The photograph always keeps its own aspect ratio and fills the viewport
-     * from the very top edge to the very bottom edge; it is centred
-     * horizontally. On a portrait phone the image is a little wider than the
-     * screen, so only the photograph's transparent side margins crop. On a wide
-     * viewport the whole photograph is shown, centred with side margins.
-     * Coordinates are in the same unit as the inputs (the UI passes dp, the
-     * tests pass pixels), so [x]/[y] map photo pixels onto the screen.
+     * The photograph keeps its own aspect ratio, is scaled to fit entirely
+     * inside the viewport with a small margin on every side, and the visible
+     * remote body ([CONTENT_LEFT]..[CONTENT_RIGHT], [CONTENT_TOP]..[CONTENT_BOTTOM])
+     * is centred both horizontally and vertically. Nothing is stretched or
+     * scrolled; the transparent padding of the cutout may extend past the
+     * screen edge on narrow phones while the remote body itself stays fully
+     * visible. Coordinates are in the same unit as the inputs (the UI passes
+     * dp, the tests pass pixels), so [x]/[y] map photo pixels onto the screen.
      */
     data class Placement(
         val scale: Float,
@@ -125,15 +140,22 @@ object TataPlayExactRemote {
         fun extent(photoLength: Float): Float = photoLength * scale
 
         companion object {
-            fun fillHeight(viewportWidth: Float, viewportHeight: Float): Placement {
-                val scale = viewportHeight / IMAGE_HEIGHT
+            fun fitCentered(viewportWidth: Float, viewportHeight: Float): Placement {
+                val contentWidth = CONTENT_RIGHT - CONTENT_LEFT
+                val contentHeight = CONTENT_BOTTOM - CONTENT_TOP
+                val availableWidth = viewportWidth * (1f - 2f * FIT_MARGIN_FRACTION)
+                val availableHeight = viewportHeight * (1f - 2f * FIT_MARGIN_FRACTION)
+                val scale = minOf(availableWidth / contentWidth, availableHeight / contentHeight)
                 val width = IMAGE_WIDTH * scale
+                val height = IMAGE_HEIGHT * scale
+                val contentCenterX = (CONTENT_LEFT + CONTENT_RIGHT) / 2f
+                val contentCenterY = (CONTENT_TOP + CONTENT_BOTTOM) / 2f
                 return Placement(
                     scale = scale,
-                    offsetX = (viewportWidth - width) / 2f,
-                    offsetY = 0f,
+                    offsetX = viewportWidth / 2f - contentCenterX * scale,
+                    offsetY = viewportHeight / 2f - contentCenterY * scale,
                     width = width,
-                    height = viewportHeight,
+                    height = height,
                 )
             }
         }
