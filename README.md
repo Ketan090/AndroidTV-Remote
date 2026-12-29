@@ -167,7 +167,7 @@ Requirements:
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
 .\gradlew.bat :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-.\gradlew.bat :app:testDebugUnitTest    # 169 JVM unit tests
+.\gradlew.bat :app:testDebugUnitTest    # 170 JVM unit tests
 .\gradlew.bat :app:assembleRelease      # app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
@@ -184,7 +184,7 @@ adb install -r dist/smart-tv-remote-debug.apk
 
 ## Tests
 
-`.\gradlew.bat :app:testDebugUnitTest` runs 169 JVM tests (23 suites):
+`.\gradlew.bat :app:testDebugUnitTest` runs 170 JVM tests (23 suites):
 
 - **Wire codec** (`ProtoWireTest`): varints across boundaries, canonical field encodings, unknown fields (fixed32/fixed64), malformed/truncated payload rejection, framing.
 - **Protocol golden vectors** (`ProtocolVectorsTest`): pairing request/options/configuration/secret frames, pairing hash vector (including check-byte validation), remote configure/set-active/ping/key/text/app-link/voice frames captured from a real TV, and decoding of real TV messages (configure, set-active, start, ping, volume level, IME key inject, IME show/batch edit, voice begin, remote error, unknown fields).
