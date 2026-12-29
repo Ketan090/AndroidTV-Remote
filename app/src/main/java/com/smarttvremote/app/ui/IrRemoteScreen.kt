@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,11 +85,12 @@ import kotlinx.coroutines.delay
  * controls are offered.
  *
  * With an emitter, the mode is chosen in Settings > IR remote:
- *  - Exact: the supplied Tata Play remote photograph is fitted to the screen
- *    with a small margin and centred vertically and horizontally (system bars
- *    hidden, no scrolling), Back and Settings float in the top corners,
- *    verified hit regions sit over the photo's buttons, and the red indicator
- *    LED blinks on every successful send.
+ *  - Exact: the supplied Tata Play remote photograph keeps its original aspect
+ *    ratio and is scaled so the visible remote's length fits the screen height
+ *    exactly, centred vertically and horizontally (system bars hidden, no
+ *    scrolling). Back and Settings float in the top corners, verified hit
+ *    regions sit over the photo's buttons, and the red indicator LED blinks on
+ *    every successful send.
  *  - Keys: the full grouped list of all 40 verified RC6 keys.
  */
 @Composable
@@ -171,11 +173,12 @@ fun IrRemoteScreen(viewModel: AppViewModel) {
 }
 
 /**
- * Full-screen exact remote. System bars are hidden, the supplied photograph is
- * scaled to fit with a small margin and the remote body is centred vertically
- * and horizontally without scrolling; Back / Settings float in the top corners.
- * Hit regions and the red indicator LED are placed in the photograph's own
- * 824 x 1464 coordinate space and scale with it.
+ * Full-screen exact remote. System bars are hidden, the supplied photograph
+ * keeps its original aspect ratio and is scaled so the visible remote body's
+ * length fills the screen height exactly, centred vertically and horizontally
+ * without scrolling; Back / Settings float in the top corners. Hit regions and
+ * the red indicator LED are placed in the photograph's own 824 x 1464
+ * coordinate space and scale with it.
  */
 @Composable
 private fun ExactRemoteFullscreen(
@@ -217,11 +220,12 @@ private fun ExactRemoteFullscreen(
     }
 
     RemoteBackground {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            // Fit the remote with a small margin and centre its visible body
-            // vertically and horizontally. The cutout's transparent side
-            // padding may extend past the screen edge; nothing is stretched.
-            val placement = TataPlayExactRemote.Placement.fitCentered(
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().clipToBounds()) {
+            // Original aspect ratio, scaled so the visible remote's length
+            // matches the screen height exactly and the body is centred both
+            // ways. The cutout's transparent padding may extend past the
+            // screen edge; nothing is stretched.
+            val placement = TataPlayExactRemote.Placement.fitLengthCentered(
                 maxWidth.value,
                 maxHeight.value,
             )

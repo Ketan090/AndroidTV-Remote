@@ -43,7 +43,7 @@ own claims.
 | Voice hold-to-talk | Implemented, not verified end-to-end on the TV | Earlier `KEYCODE_SEARCH` probe did not trigger `remote_voice_begin` on the observed screen. Current build registers the session waiter before `KEYCODE_SEARCH`, replies with the TV's session id immediately, captures 40 ms non-blocking frames into 8 KB payloads (8 kHz/16-bit/mono, minimum chunk size accepted by Android TV voice services), zero-pads the final partial chunk and sends `remote_voice_end`; also handles `remote_voice_end` from the TV and shows specific permission, microphone, stall and 2.5 s timeout messages. Protocol frames are covered by golden-vector tests. |
 | App deep links | Implemented, TV-dependent | The test TV returned `remote_error` for several tested links; the app shows the TV's error. |
 | Power key | Implemented, not exercised | Deliberately not pressed during verification to avoid powering off the test TV; wire format covered by unit tests. |
-| IR Remote (Tata Play / Tata Sky HD RC6) | Encoder verified; layout & blink verified with a preview emitter; real IR not yet tested | IR button sits beside Settings on Home and on the Remote top bar. Mode is chosen in Settings → IR remote (default **Exact**): the supplied remote photo is fitted to the screen with a small margin, keeps its aspect ratio, has the visible remote body centred vertically and horizontally (equal space above/below and left/right), has Back/Settings in the top corners and a red indicator LED above AV that blinks on every successful send; **Keys** lists all 40 verified RC6 keys. TV power and AV on the photo are not in the verified code set and show an honest message instead of guessing. On the emulator Android reports no IR emitter, so the real build shows the honest unavailable card. Exact mode uses the supplied photo as an 824 × 1464 HD cutout, sizing and centring the visible remote body (alpha bounds x 184..641, y 30..1391) inside a 6% margin so it is vertically and horizontally centred; only the transparent side padding extends past narrow screens. The 38 kHz RC6 mode 6A encoder matches public Tata Sky LIRC values and raw Tata Sky HD remote captures in unit tests. A real IR emission still needs testing on a Redmi Note 11S + Tata Play HD box. |
+| IR Remote (Tata Play / Tata Sky HD RC6) | Encoder verified; layout & blink verified with a preview emitter; real IR not yet tested | IR button sits beside Settings on Home and on the Remote top bar. Mode is chosen in Settings → IR remote (default **Exact**): the supplied remote photo keeps its original aspect ratio, is scaled so the visible remote's length fits the screen height exactly and is centred vertically and horizontally (equal left/right margins), has Back/Settings in the top corners and a red indicator LED above AV that blinks on every successful send; **Keys** lists all 40 verified RC6 keys. TV power and AV on the photo are not in the verified code set and show an honest message instead of guessing. On the emulator Android reports no IR emitter, so the real build shows the honest unavailable card. Exact mode uses the supplied photo as an 824 × 1464 HD cutout, scaling the visible remote body (alpha bounds x 184..641, y 30..1391) so its length matches the screen height exactly in the original aspect ratio and centring it vertically and horizontally; only the transparent side padding extends past narrow screens, and an ultra-narrow viewport clamps to width so buttons stay reachable. The 38 kHz RC6 mode 6A encoder matches public Tata Sky LIRC values and raw Tata Sky HD remote captures in unit tests. A real IR emission still needs testing on a Redmi Note 11S + Tata Play HD box. |
 | Themes, Settings, Apps screens | **Verified on emulator** | Light/dark/system switch, switches, paired-TV management, ADB diagnostics and capabilities cards render and work. |
 
 ## Permission behaviour
@@ -91,11 +91,12 @@ own claims.
 - Scope: **Tata Play / Tata Sky HD** set-top boxes only (Philips RC6 mode 6A,
   38 kHz, 25-bit frame, half-bit T = 444 µs, fixed double-width trailer `0`).
 - Two modes, persisted in Settings → IR remote:
-  - **Exact** (default): the supplied Tata Play remote photograph is fitted to
-    the display with a 6% margin and its visible remote body is centred
-    vertically and horizontally (system bars hidden, no scrolling). It keeps
-    the photograph's aspect ratio; only the cutout's transparent side padding
-    extends past narrow phones. **Back** and **Settings** float in the
+  - **Exact** (default): the supplied Tata Play remote photograph keeps its
+    original aspect ratio and is scaled so its visible remote body's length
+    fits the display height exactly, centred vertically and horizontally
+    (system bars hidden, no scrolling). Only the cutout's transparent side
+    padding extends past narrow phones; an ultra-narrow viewport clamps to
+    width so no button is cut off. **Back** and **Settings** float in the
     top-left and top-right corners. 35 buttons
     on the photo are mapped to verified keys at their real positions; the
     photo's TV power and AV keys have no verified code and show an honest
