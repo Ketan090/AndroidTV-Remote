@@ -14,6 +14,7 @@ import com.smarttvremote.app.data.TvApp
 import com.smarttvremote.app.data.TvAppActions
 import com.smarttvremote.app.data.TvAppParser
 import com.smarttvremote.app.data.TvFiles
+import com.smarttvremote.app.data.TvIconBundle
 import com.smarttvremote.app.network.AdbClient
 import com.smarttvremote.app.network.AdbConnectionManager
 import com.smarttvremote.app.network.AdbException
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -44,6 +47,9 @@ sealed interface TvAppsState {
 }
 
 /** Progress of installing an APK from the phone on the TV over ADB. */
+/** Real launcher icons already resolved for the current TV app list. */
+data class TvIconProgress(val loaded: Int, val total: Int)
+
 sealed interface ApkInstallState {
     data object Idle : ApkInstallState
     data class Preparing(val name: String) : ApkInstallState
@@ -81,9 +87,15 @@ class TvAppsManager(
     private val apkTempDir: File = File(context.cacheDir, "tv-icon-apk")
 
     private val _icons = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
-    /** Real launcher icons pulled from the TV's APKs, keyed by package name. */
+    /** Real launcher icons from the TV, keyed by package name. */
     val icons: StateFlow<Map<String, Bitmap>> = _icons.asStateFlow()
+
+    private val _iconProgress = MutableStateFlow<TvIconProgress?>(null)
+    /** How many of the selected TV's app icons have loaded so far, or null when idle. */
+    val iconProgress: StateFlow<TvIconProgress?> = _iconProgress.asStateFlow()
     private var iconsJob: Job? = null
+    @Volatile
+    private var extractorPushedFor: String? = null
 
     private val _state = MutableStateFlow<TvAppsState>(TvAppsState.Idle)
     val state: StateFlow<TvAppsState> = _state.asStateFlow()
@@ -121,6 +133,12 @@ class TvAppsManager(
                         "The TV's launcher didn't report any apps. Make sure the TV is fully awake and try again.",
                     )
                 } else {
+                    // Show cached icons together with the list so revisiting
+                    // the screen paints names and icons in the same frame.
+                    val cached = withContext(Dispatchers.IO) {
+                        apps.mapNotNull { app -> readCachedIcon(app.packageName)?.let { app.packageName to it } }
+                    }
+                    if (cached.isNotEmpty()) _icons.update { it + cached }
                     _state.value = TvAppsState.Loaded(device.id, apps)
                 }
             } catch (e: CancellationException) {
@@ -140,42 +158,145 @@ class TvAppsManager(
     }
 
     /**
-     * Loads the real launcher icon of each app on the TV. Android's package
-     * manager has no shell command that exports icons, so the TV's APK is
-     * pulled once over the debugging bridge, its icon is rendered with the
-     * phone's own PackageManager and cached as a small PNG. Subsequent visits
-     * reuse the cache; apps that can't be read keep the monogram fallback.
+     * Loads the real launcher icon of each app on the TV.
+     *
+     * Cached PNGs for this TV's apps are applied first (no bridge traffic),
+     * then missing icons are rendered on the TV itself by a tiny dex helper
+     * run with `app_process` from `/data/local/tmp` (nothing is installed) and
+     * pulled in one small bundle. If that helper can't run on a particular TV
+     * build, the original per-APK pull is used as a fallback. Apps whose icon
+     * still can't be read keep the honest monogram instead of a fake icon.
      */
     fun loadIcons(device: PairedDevice, apps: List<TvApp>) {
         if (iconsJob?.isActive == true) return
         if (apps.isEmpty()) return
         iconsJob = scope.launch {
             try {
-                val packages = apps.map { it.packageName }.distinct()
-                for (pkg in packages) {
+                val packages = apps.map { it.packageName }.distinct().filter { SAFE_PACKAGE.matches(it) }
+                if (packages.isEmpty()) return@launch
+                val cached = withContext(Dispatchers.IO) {
+                    packages.mapNotNull { pkg ->
+                        if (_icons.value.containsKey(pkg)) null
+                        else readCachedIcon(pkg)?.let { pkg to it }
+                    }.toMap()
+                }
+                if (cached.isNotEmpty()) _icons.update { it + cached }
+                updateProgress(packages)
+
+                val missing = packages.filter { it !in _icons.value }
+                if (missing.isEmpty()) return@launch
+
+                val fromTv = runCatching { extractIconsOnTv(device, missing) }.getOrNull().orEmpty()
+                if (fromTv.isNotEmpty()) {
+                    _icons.update { it + fromTv }
+                    updateProgress(packages)
+                    // Partial results are expected (a few apps can hide their
+                    // icon). Leave the rest as monograms rather than pulling
+                    // hundreds of megabytes of APKs one by one.
+                    return@launch
+                }
+
+                // Legacy fallback: pull the APK and render its icon on the phone.
+                for (pkg in missing) {
                     if (!isActive) break
-                    if (_icons.value.containsKey(pkg)) continue
-                    val cached = withContext(Dispatchers.IO) { readCachedIcon(pkg) }
-                    if (cached != null) {
-                        _icons.update { it + (pkg to cached) }
-                        continue
-                    }
-                    val loaded = loadRemoteIcon(device, pkg)
-                    if (loaded != null) {
-                        _icons.update { it + (pkg to loaded) }
-                    }
+                    val loaded = loadRemoteIcon(device, pkg) ?: continue
+                    _icons.update { it + (pkg to loaded) }
+                    updateProgress(packages)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // Individual icon failures fall back to the monogram.
+            } finally {
+                _iconProgress.value = null
             }
         }
+    }
+
+    private fun updateProgress(packages: List<String>) {
+        val loadedNow = _icons.value
+        val loaded = packages.count { it in loadedNow }
+        _iconProgress.value = if (loaded < packages.size) TvIconProgress(loaded, packages.size) else null
     }
 
     fun cancelIconLoad() {
         iconsJob?.cancel()
         iconsJob = null
+        _iconProgress.value = null
+    }
+
+    /**
+     * Renders icons on the TV with the shell helper and returns the ones that
+     * could be decoded, already written to the on-phone cache.
+     */
+    private suspend fun extractIconsOnTv(
+        device: PairedDevice,
+        packages: List<String>,
+    ): Map<String, Bitmap>? {
+        val dex = withContext(Dispatchers.IO) {
+            runCatching { context.assets.open(EXTRACTOR_ASSET).use { it.readBytes() } }.getOrNull()
+        } ?: return null
+        if (dex.isEmpty()) return null
+        return session.withClient(
+            device = device,
+            timeoutMs = AdbClient.AUTH_TIMEOUT_MS,
+            onAuthPrompt = {},
+        ) { client ->
+            if (extractorPushedFor != device.id) {
+                client.shell("mkdir -p $TMP_DIR", timeoutMs = 5_000L)
+                client.push(
+                    source = ByteArrayInputStream(dex),
+                    length = dex.size.toLong(),
+                    remotePath = "$TMP_DIR/tv_icon_extractor.dex",
+                    timeoutMs = 30_000L,
+                )
+                extractorPushedFor = device.id
+            }
+            val results = LinkedHashMap<String, Bitmap>()
+            for (batch in packages.chunked(EXTRACT_BATCH)) {
+                val outFile = "$TMP_DIR/icons_${System.nanoTime()}.stvi"
+                val names = batch.joinToString(" ") { TvFiles.shellQuote(it) }
+                val command =
+                    "CLASSPATH=$TMP_DIR/tv_icon_extractor.dex app_process /system/bin " +
+                        "$EXTRACTOR_CLASS ${TvFiles.shellQuote(outFile)} $ICON_SIZE $names"
+                val output = client.shell(command, timeoutMs = EXTRACT_TIMEOUT_MS)
+                if (!output.contains("DONE ")) {
+                    runCatching { client.shell("rm -f $outFile", timeoutMs = 5_000L) }
+                    continue
+                }
+                val out = ByteArrayOutputStream()
+                client.pull(outFile, out, timeoutMs = ICON_PULL_TIMEOUT_MS)
+                runCatching { client.shell("rm -f $outFile", timeoutMs = 5_000L) }
+                val bundle = TvIconBundle.parse(out.toByteArray())
+                for ((pkg, png) in bundle) {
+                    val bitmap = withContext(Dispatchers.IO) { decodeAndCacheIcon(pkg, png) } ?: continue
+                    results[pkg] = bitmap
+                }
+            }
+            if (results.isEmpty()) {
+                // Helper didn't run (missing dex, app_process blocked, ...):
+                // retry the push on the next visit instead of staying stuck on
+                // the slow fallback.
+                extractorPushedFor = null
+            }
+            results
+        }
+    }
+
+    private fun decodeAndCacheIcon(pkg: String, png: ByteArray): Bitmap? {
+        val options = android.graphics.BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bitmap = runCatching {
+            android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size, options)
+        }.getOrNull() ?: return null
+        runCatching {
+            iconCacheDir.mkdirs()
+            FileOutputStream(File(iconCacheDir, cacheName(pkg))).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        return bitmap
     }
 
     private fun readCachedIcon(pkg: String): Bitmap? = runCatching {
@@ -659,5 +780,10 @@ class TvAppsManager(
         const val MAX_ICON_APK_BYTES = 300L * 1024L * 1024L
         const val ICON_PULL_TIMEOUT_MS = 120_000L
         const val ICON_SIZE = 96
+        const val TMP_DIR = "/data/local/tmp/smarttvremote"
+        const val EXTRACTOR_ASSET = "tv_icon_extractor.dex"
+        const val EXTRACTOR_CLASS = "com.smarttvremote.iconx.TvIconExtractor"
+        const val EXTRACT_TIMEOUT_MS = 60_000L
+        const val EXTRACT_BATCH = 40
     }
 }

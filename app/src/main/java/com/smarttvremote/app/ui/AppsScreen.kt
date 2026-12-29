@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smarttvremote.app.connection.ApkInstallState
 import com.smarttvremote.app.connection.ConnectionState
 import com.smarttvremote.app.connection.TvAppsState
+import com.smarttvremote.app.connection.TvIconProgress
 import com.smarttvremote.app.data.AppCatalog
 import com.smarttvremote.app.data.AppCategory
 import com.smarttvremote.app.data.LaunchableApp
@@ -81,6 +82,7 @@ fun AppsScreen(viewModel: AppViewModel) {
     val device by viewModel.activeDevice.collectAsStateWithLifecycle()
     val tvApps by viewModel.tvApps.collectAsStateWithLifecycle()
     val appIcons by viewModel.tvAppIcons.collectAsStateWithLifecycle()
+    val appIconProgress by viewModel.tvAppIconProgress.collectAsStateWithLifecycle()
     val installState by viewModel.installState.collectAsStateWithLifecycle()
     val uninstalling by viewModel.uninstallingPackages.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -171,6 +173,7 @@ fun AppsScreen(viewModel: AppViewModel) {
                             TvAppsList(
                                 apps = state.apps,
                                 icons = appIcons,
+                                iconProgress = appIconProgress,
                                 filter = appFilter,
                                 onFilterChange = { appFilter = it.take(40) },
                                 uninstalling = uninstalling,
@@ -494,6 +497,7 @@ private fun TvAppsErrorCard(message: String, onRetry: () -> Unit) {
 private fun TvAppsList(
     apps: List<TvApp>,
     icons: Map<String, android.graphics.Bitmap>,
+    iconProgress: TvIconProgress?,
     filter: String,
     onFilterChange: (String) -> Unit,
     uninstalling: Set<String>,
@@ -515,12 +519,20 @@ private fun TvAppsList(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "${apps.size} apps on this TV",
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "${apps.size} apps on this TV",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                if (iconProgress != null && iconProgress.total > 0) {
+                    Text(
+                        text = "Loading icons · ${iconProgress.loaded} of ${iconProgress.total}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    )
+                }
+            }
             TextButton(
                 onClick = onRefresh,
                 shape = CircleShape,

@@ -11,6 +11,7 @@ import com.smarttvremote.app.connection.ConnectionState
 import com.smarttvremote.app.connection.MessageTone
 import com.smarttvremote.app.connection.QualityScore
 import com.smarttvremote.app.connection.TvAppsState
+import com.smarttvremote.app.connection.TvIconProgress
 import com.smarttvremote.app.connection.TvFileOpState
 import com.smarttvremote.app.connection.TvFilesState
 import com.smarttvremote.app.connection.TvNowPlayingState
@@ -116,6 +117,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val uninstallingPackages: StateFlow<Set<String>> = container.tvApps.uninstallingPackages
     /** Real launcher icons pulled from the TV's APKs, keyed by package name. */
     val tvAppIcons: StateFlow<Map<String, Bitmap>> = container.tvApps.icons
+    val tvAppIconProgress: StateFlow<TvIconProgress?> = container.tvApps.iconProgress
     val nowPlaying: StateFlow<TvNowPlayingState> = container.nowPlaying.state
     /** Live TV screen preview shown under the Media tab's player card. */
     val tvScreen: StateFlow<TvScreenState> = container.tvScreen.state

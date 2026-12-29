@@ -377,6 +377,93 @@ class AdbClient(
     }
 
     /**
+     * Opens a raw `exec:` shell stream and delivers its stdout chunks to
+     * [onChunk] as they arrive. Used for long-running binary streams such as
+     * `screenrecord --output-format=h264 -`.
+     *
+     * Returns true when the command exited on its own, false when it was
+     * stopped early by [shouldContinue] or stalled past [idleTimeoutMs].
+     * Throws [AdbException] when the connection itself fails.
+     */
+    fun streamExec(
+        command: String,
+        idleTimeoutMs: Long = 4_000L,
+        maxDurationMs: Long = 10 * 60_000L,
+        shouldContinue: () -> Boolean = { true },
+        onChunk: (ByteArray) -> Unit,
+    ): Boolean {
+        require('\u0000' !in command) { "Shell command contains NUL" }
+        val sock = socket
+        val stream = input
+        if (sock == null || stream == null || sock.isClosed) {
+            throw AdbException(AdbFailure.PROTOCOL, "The debugging connection is not open.")
+        }
+        val localId = nextLocalId++
+        val start = System.nanoTime()
+        val hardDeadline = start + maxDurationMs * 1_000_000L
+        var lastData = start
+        var remoteId = -1
+
+        fun closeRemote() {
+            if (remoteId >= 0) runCatching { send(A_CLSE, localId, remoteId, EMPTY) }
+        }
+
+        try {
+            send(A_OPEN, localId, 0, "exec:$command\u0000".toByteArray(Charsets.UTF_8))
+            while (true) {
+                if (!shouldContinue()) {
+                    closeRemote()
+                    return false
+                }
+                val now = System.nanoTime()
+                if (now > hardDeadline) {
+                    closeRemote()
+                    return false
+                }
+                // Only the hard deadline is passed to readPacket so an idle
+                // stream returns cleanly at a packet boundary instead of
+                // leaving a half-read header behind on the shared socket.
+                val packet = readPacket(hardDeadline, idleAllowed = true)
+                if (packet == null) {
+                    val idleDeadline = lastData + idleTimeoutMs * 1_000_000L
+                    if (System.nanoTime() > idleDeadline) {
+                        closeRemote()
+                        return false
+                    }
+                    continue
+                }
+                when (packet.command) {
+                    A_OKAY -> if (packet.arg1 == localId && remoteId < 0) remoteId = packet.arg0
+                    A_WRTE -> if (packet.arg1 == localId) {
+                        lastData = System.nanoTime()
+                        if (packet.data.isNotEmpty()) onChunk(packet.data)
+                        send(A_OKAY, localId, packet.arg0, EMPTY)
+                    }
+                    A_CLSE -> if (packet.arg1 == localId) {
+                        send(A_CLSE, localId, packet.arg0, EMPTY)
+                        return true
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            closeRemote()
+            throw e
+        } catch (e: AdbException) {
+            closeRemote()
+            throw e
+        } catch (e: EOFException) {
+            throw AdbException(AdbFailure.SHELL, "The TV closed the debugging connection.", e)
+        } catch (e: SocketTimeoutException) {
+            // Hard duration cap reached while a packet was mid-read: treat as
+            // a normal stop so the caller can restart the stream cleanly.
+            closeRemote()
+            return false
+        } catch (e: java.io.IOException) {
+            throw AdbException(AdbFailure.SHELL, "The TV stream failed: ${e.message ?: "I/O error"}", e)
+        }
+    }
+
+    /**
      * Pushes [length] bytes from [source] to [remotePath] on the TV using the
      * ADB sync protocol (`sync:` service, SEND / DATA / DONE). Used to copy an
      * APK to `/data/local/tmp` before `pm install`.

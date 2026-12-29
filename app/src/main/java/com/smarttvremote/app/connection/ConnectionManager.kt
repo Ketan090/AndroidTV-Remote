@@ -103,6 +103,12 @@ class ConnectionManager(
     @Volatile
     private var releaseVoiceRequested = false
 
+    @Volatile
+    private var voiceEndedByTv = false
+
+    @Volatile
+    private var activeVoiceSessionId: Int? = null
+
     private var voiceSessionDeferred: CompletableDeferred<Int>? = null
 
     @Volatile
@@ -466,6 +472,16 @@ class ConnectionManager(
                 }
             }
 
+            is IncomingRemote.VoiceEnd -> {
+                // The TV ended the voice session (timeout, assistant closed,
+                // or the user tapped something on the TV). Stop sending audio.
+                if (activeVoiceSessionId == event.sessionId || voiceSessionDeferred != null) {
+                    voiceEndedByTv = true
+                    releaseVoiceRequested = true
+                    runCatching { activeAudio?.stop() }
+                }
+            }
+
             else -> Unit
         }
     }
@@ -534,10 +550,13 @@ class ConnectionManager(
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
+            message("Microphone permission is needed for voice search.", MessageTone.ERROR)
             return
         }
         val client = currentClient ?: return
         releaseVoiceRequested = false
+        voiceEndedByTv = false
+        activeVoiceSessionId = null
         voiceJob?.cancel()
         voiceJob = scope.launch { runVoiceSession(client) }
     }
@@ -549,9 +568,14 @@ class ConnectionManager(
 
     private suspend fun runVoiceSession(client: RemoteClient) {
         _voice.value = VoiceState.Starting
-        client.sendKey(RemoteKeys.SEARCH, KeyDirection.SHORT)
+        // Register the waiter BEFORE sending KEYCODE_SEARCH: the TV can answer
+        // with remote_voice_begin on the reader coroutine before sendKey()
+        // returns, and that reply must find the waiter or the session is lost.
         val deferred = CompletableDeferred<Int>()
         voiceSessionDeferred = deferred
+        // Android TV's remote service starts a streaming voice session when it
+        // receives KEYCODE_SEARCH, then answers with remote_voice_begin.
+        client.sendKey(RemoteKeys.SEARCH, KeyDirection.SHORT)
         val session = try {
             withTimeoutOrNull(VOICE_SESSION_TIMEOUT_MS) { deferred.await() }
         } finally {
@@ -559,18 +583,29 @@ class ConnectionManager(
         }
 
         if (session == null) {
+            if (!releaseVoiceRequested) {
+                message(
+                    "The TV didn't start a voice session. Keep the TV on the home screen and try again.",
+                    MessageTone.INFO,
+                )
+            }
             _voice.value = VoiceState.Idle
             return
         }
+        activeVoiceSessionId = session
         if (currentClient !== client || _connection.value !is ConnectionState.Connected) {
             client.sendVoiceEnd(session)
+            activeVoiceSessionId = null
             _voice.value = VoiceState.Idle
             return
         }
 
+        // Reply with the TV's session id immediately, then start streaming the
+        // microphone. Any audio sent before this reply is ignored by the TV.
         client.sendVoiceBeginReply(session)
         if (releaseVoiceRequested) {
             client.sendVoiceEnd(session)
+            activeVoiceSessionId = null
             _voice.value = VoiceState.Idle
             return
         }
@@ -579,19 +614,37 @@ class ConnectionManager(
             withContext(Dispatchers.IO) { streamMicrophone(client, session) }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: SecurityException) {
-            // Microphone access can be revoked while a session is held.
-        } catch (_: IllegalStateException) {
-            // The microphone couldn't start; the voice bar returns to idle.
-        } catch (_: Exception) {
-            // Voice input stopped; the voice bar returns to idle.
+        } catch (e: SecurityException) {
+            if (!releaseVoiceRequested) {
+                message("Microphone access was denied. Allow the microphone permission for this app.", MessageTone.ERROR)
+            }
+        } catch (e: IllegalStateException) {
+            if (!releaseVoiceRequested) {
+                message(e.message ?: "The microphone couldn't start on this phone.", MessageTone.ERROR)
+            }
+        } catch (e: Exception) {
+            if (!releaseVoiceRequested) {
+                message("Voice input stopped: ${e.message ?: "microphone error"}.", MessageTone.ERROR)
+            }
         } finally {
             activeAudio = null
-            if (currentClient === client && !client.isClosed) client.sendVoiceEnd(session)
+            if (currentClient === client && !client.isClosed && !voiceEndedByTv) {
+                client.sendVoiceEnd(session)
+            }
+            activeVoiceSessionId = null
             _voice.value = VoiceState.Idle
         }
     }
 
+    /**
+     * Streams 8 kHz, 16-bit mono PCM to the TV in protocol-sized chunks.
+     *
+     * Audio is captured in short 40 ms frames (non-blocking, so releasing the
+     * button stops within one frame) and accumulated into 8 KB payloads, which
+     * is the minimum chunk size Android TV remote services accept. The final
+     * partial chunk is zero-padded so its byte length always matches the
+     * declared payload. Only real recorded audio is ever sent.
+     */
     private fun streamMicrophone(client: RemoteClient, sessionId: Int) {
         val minBuffer = AudioRecord.getMinBufferSize(
             VOICE_SAMPLE_RATE,
@@ -601,44 +654,97 @@ class ConnectionManager(
         if (minBuffer <= 0) throw IllegalStateException("This phone can't record 8 kHz audio.")
         val bufferSize = maxOf(minBuffer, VOICE_CHUNK_BYTES * 2)
 
-        val record = AudioRecord.Builder()
-            .setAudioSource(MediaRecorder.AudioSource.MIC)
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(VOICE_SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                    .build(),
-            )
-            .setBufferSizeInBytes(bufferSize)
-            .build()
+        val record = try {
+            AudioRecord.Builder()
+                .setAudioSource(MediaRecorder.AudioSource.MIC)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(VOICE_SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(bufferSize)
+                .build()
+        } catch (e: Exception) {
+            throw IllegalStateException("The microphone is unavailable on this phone.", e)
+        }
 
         try {
             if (record.state != AudioRecord.STATE_INITIALIZED) {
-                throw IllegalStateException("The microphone is unavailable.")
+                throw IllegalStateException("The microphone is unavailable on this phone.")
             }
-            record.startRecording()
+            runCatching { record.startRecording() }
+            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw IllegalStateException("The microphone didn't start. It may be in use by another app.")
+            }
             activeAudio = record
             _voice.value = VoiceState.Listening(0f)
 
             val pcm = ByteArray(VOICE_CHUNK_BYTES)
+            val readBuffer = ByteArray(VOICE_FRAME_BYTES)
+            var filled = 0
             var lastLevelUpdate = 0L
-            while (!releaseVoiceRequested) {
-                val read = record.read(pcm, 0, pcm.size)
-                if (read <= 0) break
-                val chunk = if (read == pcm.size) {
-                    pcm.copyOf()
-                } else {
-                    pcm.copyOf(read).copyOf(VOICE_CHUNK_BYTES)
-                }
-                if (!client.sendVoicePayload(sessionId, chunk)) break
+            var lastAudioAt = SystemClock.elapsedRealtime()
 
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastLevelUpdate >= 80) {
-                    _voice.value = VoiceState.Listening(amplitudeOf(pcm, read))
-                    lastLevelUpdate = now
+            fun flushFinalChunk() {
+                if (filled <= 0) return
+                val chunk = pcm.copyOf(VOICE_CHUNK_BYTES)
+                client.sendVoicePayload(sessionId, chunk)
+                filled = 0
+            }
+
+            while (!releaseVoiceRequested && !voiceEndedByTv) {
+                val read = record.read(
+                    readBuffer,
+                    0,
+                    readBuffer.size,
+                    AudioRecord.READ_NON_BLOCKING,
+                )
+                if (read < 0) {
+                    // AudioRecord.stop() from voiceUp() can make an in-flight
+                    // non-blocking read fail; that is a normal release.
+                    if (releaseVoiceRequested) break
+                    throw IllegalStateException("The microphone stopped unexpectedly (code $read).")
+                }
+                if (read > 0) {
+                    lastAudioAt = SystemClock.elapsedRealtime()
+                    var offset = 0
+                    while (offset < read) {
+                        val take = minOf(read - offset, VOICE_CHUNK_BYTES - filled)
+                        readBuffer.copyInto(pcm, filled, offset, offset + take)
+                        filled += take
+                        offset += take
+                        if (filled == VOICE_CHUNK_BYTES) {
+                            if (!client.sendVoicePayload(sessionId, pcm.copyOf(VOICE_CHUNK_BYTES))) {
+                                return
+                            }
+                            filled = 0
+                        }
+                    }
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastLevelUpdate >= 80) {
+                        val levelLength = minOf(read, readBuffer.size)
+                        _voice.value = VoiceState.Listening(
+                            if (levelLength >= 2) amplitudeOf(readBuffer, levelLength) else 0f,
+                        )
+                        lastLevelUpdate = now
+                    }
+                } else {
+                    // Non-blocking read returned no new samples yet. Sleep for
+                    // about one frame so the loop stays paced to wall-clock time.
+                    if (SystemClock.elapsedRealtime() - lastAudioAt > VOICE_STALL_TIMEOUT_MS) {
+                        throw IllegalStateException("The microphone isn't returning audio.")
+                    }
+                    try {
+                        Thread.sleep(VOICE_POLL_MS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
                 }
             }
+            flushFinalChunk()
         } finally {
             activeAudio = null
             runCatching {
@@ -666,11 +772,13 @@ class ConnectionManager(
 
     private fun stopVoice() {
         releaseVoiceRequested = true
+        voiceEndedByTv = false
         runCatching { activeAudio?.stop() }
         activeAudio = null
         voiceJob?.cancel()
         voiceJob = null
         voiceSessionDeferred = null
+        activeVoiceSessionId = null
         _voice.value = VoiceState.Idle
     }
 
@@ -719,8 +827,12 @@ class ConnectionManager(
         const val MAX_RECONNECTS = 4
         val RECONNECT_DELAYS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L)
 
-        const val VOICE_SESSION_TIMEOUT_MS = 3_500L
+        const val VOICE_SESSION_TIMEOUT_MS = 2_500L
         const val VOICE_SAMPLE_RATE = 8_000
         const val VOICE_CHUNK_BYTES = 8 * 1024
+        // 40 ms of 8 kHz, 16-bit mono audio per read.
+        const val VOICE_FRAME_BYTES = 640
+        const val VOICE_POLL_MS = 8L
+        const val VOICE_STALL_TIMEOUT_MS = 2_000L
     }
 }

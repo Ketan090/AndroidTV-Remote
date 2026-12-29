@@ -142,15 +142,25 @@ key code 67 (`DEL`) and Enter is key code 66 (`ENTER`), sent via
 
 ## Voice search
 
-1. The app sends `KEYCODE_SEARCH` (84) to focus the TV's voice entry point.
-2. On `remote_voice_begin` (field 30) the app replies and starts recording.
-3. Audio is captured as 16-bit mono PCM at 8 kHz and streamed in 8 KB chunks
-   through `remote_voice_payload` (field 31).
+1. The app registers its session waiter **before** sending `KEYCODE_SEARCH`
+   (84) to focus the TV's voice entry point, because the TV can answer on the
+   reader coroutine before `sendKey()` returns.
+2. On `remote_voice_begin` (field 30) the app immediately replies with the same
+   session id and starts recording. A stale `remote_voice_begin` that arrives
+   when no session is being opened is closed with `remote_voice_end`.
+3. Audio is 16-bit mono PCM at 8 kHz. Android TV voice services require
+   payloads of at least 8 KB (smaller chunks were rejected on Shield TV), so
+   the phone reads non-blocking 640-byte (40 ms) frames and accumulates them
+   into 8 KB `remote_voice_payload` (field 31) messages; the final partial
+   payload on release is zero-padded to 8 KB.
 4. `remote_voice_end` (field 32) closes the session; the microphone is released
-   immediately.
+   immediately. A `remote_voice_end` received from the TV also stops the audio
+   stream (and the app does not echo it back).
 
-If the TV does not start a voice session within the timeout, the app stops and
-shows a timeout message rather than pretending to listen.
+If the TV does not start a voice session within 2.5 s, the app stops and shows
+a timeout message rather than pretending to listen. Microphone permission,
+initialisation, read errors and a 2 s no-audio stall each surface a specific
+message.
 
 ## Link quality
 
@@ -208,7 +218,38 @@ when the user has enabled developer debugging on the TV.
   dropped socket it reconnects with the saved key and retries once.
 - **Shell commands.** A shell command opens a stream with `A_OPEN`
   `shell:<command>\0`, receives `OKAY`/`WRTE` packets, sends `OKAY` acks and
-  reads until `CLSE`. Checksums are validated when non-zero.
+  reads until `CLSE`. Checksums are validated when non-zero. `exec:` is used
+  instead of `shell:` when stdout is binary (no PTY line-ending translation);
+  `shellBytes` collects a bounded output and `streamExec` delivers chunks to a
+  callback for long-lived streams, polling the shared socket in 250 ms steps so
+  a stop request or idle timeout can close the remote stream cleanly at a
+  packet boundary without corrupting the socket.
+- **TV screen streaming.** Fast path runs
+  `screenrecord --output-format=h264 --size 1280x720 --bit-rate 4000000 --time-limit 180 -`
+  over `exec:`. `screenrecord`'s hidden raw-output mode writes Annex B H.264
+  (SPS/PPS then frames) to stdout and exits at the time limit (restarted by the
+  app). 720p/4 Mbps is used because 1080p failed on the R10G with an encoder
+  error (`-38`). A shell pidfile records the recorder's PID for `kill -INT`
+  cleanup when the viewer closes. On the phone `H264AccessUnitParser` splits
+  access units (AUD/SPS/PPS/SEI or VCL with `first_mb_in_slice == 0` starting a
+  new picture), `MediaCodec` decodes AVC to YUV_420_888 images, and
+  `YuvFrameConverter` converts/resamples to ~640 px ARGB frames. If no frame
+  decodes within 3.5 s or the codec rejects the stream, the viewer falls back to
+  the raw `exec:screencap` loop (`RawScreencap` handles the 12-/16-byte header)
+  and `screencap -p` PNG.
+- **TV-side icon helper.** Rendering icons in one go avoids pulling every app's
+  APK (tens to hundreds of MB). The phone pushes `assets/tv_icon_extractor.dex`
+  (3,748 bytes, source in `tools/tv-icon-extractor/TvIconExtractor.java`) to
+  `/data/local/tmp/smarttvremote/` once per TV and runs
+  `CLASSPATH=<dex> app_process /system/bin com.smarttvremote.iconx.TvIconExtractor <out> 96 <pkg>...`
+  (`app_process` is the standard shell-side loader used by tools such as
+  scrcpy; nothing is installed). The helper gets the TV's system `PackageManager`
+  via `ActivityThread.systemMain()` reflection, resolves each package's launcher
+  icon, draws it to a 96×96 PNG and writes one bundle: big-endian magic `STVI`
+  followed by repeated `int32 nameLen, UTF-8 name, int32 pngLen, PNG bytes`.
+  The phone pulls that single file over ADB sync and parses it (`TvIconBundle`).
+  Any failure falls back to the legacy path (`pm path` + pull APK + phone
+  `PackageManager` icon extraction).
 - **App list.** `cmd package query-activities --brief -a
   android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER` plus
   the same query for `android.intent.category.LAUNCHER`; results are merged by

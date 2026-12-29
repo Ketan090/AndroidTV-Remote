@@ -1,5 +1,8 @@
 package com.smarttvremote.app.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smarttvremote.app.BuildConfig
 import com.smarttvremote.app.connection.ConnectionState
+import com.smarttvremote.app.connection.MessageTone
 import com.smarttvremote.app.connection.QualityGrade
 import com.smarttvremote.app.connection.QualityScore
 import com.smarttvremote.app.network.AdbLinkState
@@ -78,6 +83,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
     val adbLogs by viewModel.adbLogs.collectAsStateWithLifecycle()
     val adbFingerprint by viewModel.adbKeyFingerprint.collectAsStateWithLifecycle()
     val connected = connection as? ConnectionState.Connected
+    val context = LocalContext.current
 
     var pendingForget by remember { mutableStateOf<PairedDevice?>(null) }
     var confirmForgetAll by remember { mutableStateOf(false) }
@@ -287,49 +293,19 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 }
 
                 SectionTitle("About", modifier = Modifier.padding(top = 6.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Lucide.Tv,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp),
+                AboutCard(
+                    onOpenSource = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL)).addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK,
+                                ),
                             )
+                        }.onFailure {
+                            viewModel.show("No browser is available to open the source page.", MessageTone.ERROR)
                         }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "Smart TV Remote",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                text = "Version ${BuildConfig.VERSION_NAME}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    SpacerHeight(12.dp)
-                    Text(
-                        text = "Built by Ketan Mahajan",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    SpacerHeight(4.dp)
-                    Text(
-                        text = "A phone-only remote for Android TV / Google TV and Tata Play HD. Everything runs on your phone and local network: no cloud, accounts, ads or analytics.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                    },
+                )
                 SpacerHeight(10.dp)
             }
         }
@@ -678,6 +654,183 @@ private fun PairedDeviceRow(
                 modifier = Modifier.size(20.dp),
             )
         }
+    }
+}
+
+private const val SOURCE_URL = "https://github.com/Ketan090/AndroidTV-Remote"
+
+@Composable
+private fun AboutCard(onOpenSource: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(scheme.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Lucide.Tv,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Smart TV Remote",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                SpacerHeight(2.dp)
+                Text(
+                    text = "Phone-only remote for Android TV and Tata Play HD",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            StatusPill(
+                text = if (BuildConfig.DEBUG) "Debug" else "Release",
+                tone = if (BuildConfig.DEBUG) PillTone.WARNING else PillTone.SUCCESS,
+                showDot = false,
+            )
+        }
+        SpacerHeight(14.dp)
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+        SpacerHeight(12.dp)
+        Text(
+            text = "Pairing, remote control, voice search and live screen view run entirely on your phone and local network. Nothing leaves your home, and nothing is installed on the TV.",
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+        )
+        SpacerHeight(12.dp)
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+        SpacerHeight(8.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Lucide.CircleCheck,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "Built by Ketan Mahajan",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+            )
+        }
+        MetricRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        MetricRow("Phone support", "Android 8.0 and newer")
+        MetricRow("Connectivity", "Local Wi-Fi · IR blaster")
+        SpacerHeight(8.dp)
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+        SpacerHeight(8.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onOpenSource)
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(scheme.primary.copy(alpha = 0.13f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Lucide.Link,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Source code",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = "github.com/Ketan090/AndroidTV-Remote",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Lucide.OpenInNew,
+                contentDescription = "Open source code in a browser",
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        SpacerHeight(10.dp)
+        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
+        SpacerHeight(10.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AboutPrivacyItem(Lucide.CircleCheck, "No cloud", Modifier.weight(1f))
+            AboutPrivacyItem(Lucide.CircleCheck, "No accounts", Modifier.weight(1f))
+        }
+        SpacerHeight(6.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AboutPrivacyItem(Lucide.CircleCheck, "No ads", Modifier.weight(1f))
+            AboutPrivacyItem(Lucide.CircleCheck, "No analytics", Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun AboutPrivacyItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = scheme.tertiary,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurface.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

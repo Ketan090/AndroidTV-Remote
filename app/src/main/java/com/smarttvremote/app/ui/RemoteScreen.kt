@@ -896,14 +896,19 @@ private fun RemoteKeysTab(
     }
     val brightnessLabel = brightnessPercent?.let { "$it%" } ?: "--"
     val exact = layout == RemoteLayout.EXACT
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(top = 8.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    // Center the controls in the space between the mode switch and the bottom
+    // bar on tall phones, and let the same column scroll when it doesn't fit.
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val viewportHeight = maxHeight
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = viewportHeight)
+                .padding(horizontal = 20.dp)
+                .padding(top = 8.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+        ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val gap = if (exact) 8.dp else 10.dp
             val rockerWidth = if (exact) 44.dp else 46.dp
@@ -1023,6 +1028,7 @@ private fun RemoteKeysTab(
                 modifier = Modifier.padding(start = 4.dp),
             )
             QuickActionsGrid(viewModel = viewModel, haptics = haptics)
+        }
         }
     }
 }
