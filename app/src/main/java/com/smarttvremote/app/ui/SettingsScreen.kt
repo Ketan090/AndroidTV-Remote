@@ -110,9 +110,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
             ) {
                 SectionTitle("This connection")
                 if (connected == null) {
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("No TV connected", style = MaterialTheme.typography.titleMedium)
-                    }
+                    Text("No TV connected", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     ConnectionDetailsCard(
                         connected = connected,
@@ -166,7 +164,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     }
                 }
 
-                SectionTitle("TV debugging bridge", modifier = Modifier.padding(top = 6.dp))
+                SectionTitle("TV debugging bridge", modifier = Modifier.padding(top = 4.dp))
                 AdbBridgeCard(
                     state = adbState,
                     fingerprint = adbFingerprint,
@@ -210,9 +208,9 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     SpacerHeight(8.dp)
                     Text(
                         text = if (settings.irRemoteMode == IrRemoteMode.EXACT) {
-                            "Exact shows the supplied remote photo at its original ratio, scaled so its length fits the screen height and centred both ways, with Back and Settings in the top corners and a red indicator LED that blinks on every send."
+                            "Exact: remote photo at original ratio, length fills screen height, centred both ways, Back/Settings in top corners, LED blinks on send"
                         } else {
-                            "Keys shows the grouped list of all 40 Tata Play RC6 keys."
+                            "Keys: all 40 verified RC6 keys listed"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -278,13 +276,13 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         title = "RSA-2048 keys",
                         body = "Generated on this phone · sealed with Android Keystore",
                     )
-                    SpacerHeight(12.dp)
+                    SpacerHeight(8.dp)
                     PrivacyRow(
                         icon = Lucide.Lock,
                         title = "Pinned TV certificates",
                         body = "SHA-256 fingerprint checked on every connection",
                     )
-                    SpacerHeight(12.dp)
+                    SpacerHeight(8.dp)
                     PrivacyRow(
                         icon = Lucide.Tv,
                         title = "Local only",
@@ -293,19 +291,131 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 }
 
                 SectionTitle("About", modifier = Modifier.padding(top = 6.dp))
-                AboutCard(
-                    onOpenSource = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL)).addFlags(
-                                    Intent.FLAG_ACTIVITY_NEW_TASK,
-                                ),
-                            )
-                        }.onFailure {
-                            viewModel.show("No browser is available to open the source page.", MessageTone.ERROR)
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // Creator badge
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.Tv,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    text = "Smart TV Remote",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                SpacerHeight(4.dp)
+                                Text(
+                                    text = "Built by Ketan Mahajan",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                    },
-                )
+                        SpacerHeight(8.dp)
+                        // Description
+                        Text(
+                            text = "Phone-only remote for Android TV and Tata Play HD. All pairing, control, voice and screen view run entirely on your phone and local network. Nothing leaves your home, and nothing is installed on the TV.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        SpacerHeight(8.dp)
+                        // Source & version
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MetricRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                            MetricRow("Phone support", "Android 8.0 and newer")
+                        }
+                        SpacerHeight(8.dp)
+                        // Source code link
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.Link,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "Source code",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = "github.com/Ketan090/AndroidTV-Remote",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Lucide.OpenInNew,
+                                contentDescription = "Open source code in a browser",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        SpacerHeight(10.dp)
+                        // Privacy chips
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AboutPrivacyItem(Lucide.CircleCheck, "No cloud", Modifier.weight(1f))
+                            AboutPrivacyItem(Lucide.CircleCheck, "No accounts", Modifier.weight(1f))
+                        }
+                        SpacerHeight(6.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AboutPrivacyItem(Lucide.CircleCheck, "No ads", Modifier.weight(1f))
+                            AboutPrivacyItem(Lucide.CircleCheck, "No analytics", Modifier.weight(1f))
+                        }
+                    }
+                }
                 SpacerHeight(10.dp)
             }
         }
