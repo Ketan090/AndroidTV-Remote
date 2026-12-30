@@ -2,8 +2,8 @@ package com.smarttvremote.app.ir
 
 /**
  * Hit regions for the exact Tata Play remote photograph that ships as
- * `drawable-nodpi/tataplay_remote_exact.png` (824 x 1464 px HD photo,
- * white background removed).
+ * `drawable-nodpi/tataplay_remote_exact.png` (the supplied 824 x 1464 px HD
+ * photo with its white background removed, original canvas ratio kept).
  *
  * Every tappable region is mapped either to a verified [TataPlayKey] or to an
  * honest "not in the verified code set" notice. Coordinates stay in the
@@ -31,20 +31,21 @@ object TataPlayExactRemote {
     const val IMAGE_HEIGHT = 1464f
 
     /** Red indicator LED above the AV button, matching the physical remote. */
-    const val LED_X = 414f
-    const val LED_Y = 77.5f
-    const val LED_RADIUS = 14.5f
+    const val LED_X = 406f
+    const val LED_Y = 51.5f
+    const val LED_RADIUS = 15.5f
 
     /**
-     * Visible remote body inside the 824 x 1464 cutout (alpha bounds of
-     * `tataplay_remote_exact.png`: x 184..641, y 30..1391). The surrounding
-     * pixels are transparent padding, so centring and sizing use these bounds
-     * to place the actual remote at the centre of the screen.
+     * Visible remote body inside the 824 x 1464 cutout from the supplied
+     * `1000170328.png` photo (alpha bounds of `tataplay_remote_exact.png`:
+     * x 158..652, y 0..1462). The surrounding pixels are transparent padding,
+     * so centring and sizing use these bounds to place the actual remote at
+     * the centre of the screen.
      */
-    const val CONTENT_LEFT = 184f
-    const val CONTENT_RIGHT = 641f
-    const val CONTENT_TOP = 30f
-    const val CONTENT_BOTTOM = 1391f
+    const val CONTENT_LEFT = 158f
+    const val CONTENT_RIGHT = 652f
+    const val CONTENT_TOP = 0f
+    const val CONTENT_BOTTOM = 1462f
 
     /**
      * Photograph buttons. The supplied remote also has a top-left TV power key
@@ -58,51 +59,51 @@ object TataPlayExactRemote {
             id = "tv_power",
             label = "TV power",
             key = null,
-            cx = 306f, cy = 126f, rx = 40f, ry = 42.5f,
+            cx = 290.5f, cy = 104f, rx = 43f, ry = 45.5f,
             unavailableMessage = "TV power is not in the verified Tata Play code set. Use the red Power key for the set-top box.",
         ),
         TataPlayHotspot(
             id = "av",
             label = "AV",
             key = null,
-            cx = 412.5f, cy = 128.5f, rx = 33f, ry = 35.5f,
+            cx = 404.5f, cy = 106.5f, rx = 35.5f, ry = 38f,
             unavailableMessage = "AV input is not in the verified Tata Play code set.",
         ),
-        TataPlayHotspot("power", "Power", TataPlayKey.POWER, 513.5f, 124.5f, 40f, 42.5f),
-        TataPlayHotspot("on_demand", "On Demand", TataPlayKey.ON_DEMAND, 337.5f, 208.5f, 51.5f, 32f),
-        TataPlayHotspot("settings", "Settings", TataPlayKey.SETTINGS, 487f, 207.5f, 53f, 32f),
-        TataPlayHotspot("guide", "Guide", TataPlayKey.GUIDE, 291f, 290f, 53f, 30f),
-        TataPlayHotspot("tv", "TV", TataPlayKey.TV, 412f, 278.5f, 31.5f, 33.5f),
-        TataPlayHotspot("apps", "Apps", TataPlayKey.APPS, 530f, 286.5f, 53f, 30f),
-        TataPlayHotspot("fav", "Favourite", TataPlayKey.FAVOURITE, 317.5f, 369f, 38f, 40.5f),
-        TataPlayHotspot("home", "Home", TataPlayKey.HOME, 415.5f, 358f, 45f, 28f),
-        TataPlayHotspot("info", "Info", TataPlayKey.INFO, 503.5f, 368f, 38f, 40.5f),
-        TataPlayHotspot("up", "Up", TataPlayKey.UP, 413.5f, 437.5f, 43f, 32f),
-        TataPlayHotspot("left", "Left", TataPlayKey.LEFT, 329f, 524.5f, 33f, 47.5f),
-        TataPlayHotspot("ok", "OK", TataPlayKey.OK, 413.5f, 522f, 46.5f, 47.5f),
-        TataPlayHotspot("right", "Right", TataPlayKey.RIGHT, 500f, 523.5f, 33f, 47.5f),
-        TataPlayHotspot("down", "Down", TataPlayKey.DOWN, 413.5f, 608.5f, 43f, 32f),
-        TataPlayHotspot("vol_up", "Volume +", TataPlayKey.VOLUME_UP, 257.5f, 468.5f, 35f, 49.5f),
-        TataPlayHotspot("vol_down", "Volume -", TataPlayKey.VOLUME_DOWN, 259f, 567f, 35f, 47.5f),
-        TataPlayHotspot("ch_up", "Channel +", TataPlayKey.CHANNEL_UP, 566.5f, 466.5f, 31.5f, 49.5f),
-        TataPlayHotspot("ch_down", "Channel -", TataPlayKey.CHANNEL_DOWN, 566.5f, 565.5f, 31.5f, 47.5f),
-        TataPlayHotspot("mute", "Mute", TataPlayKey.MUTE, 305.5f, 660.5f, 40f, 39f),
-        TataPlayHotspot("back", "Back", TataPlayKey.BACK, 415f, 674f, 56.5f, 30f),
-        TataPlayHotspot("help", "Help", TataPlayKey.HELP, 518f, 657.5f, 38f, 39f),
-        TataPlayHotspot("red", "Red", TataPlayKey.RED, 288.5f, 764.5f, 28f, 30f),
-        TataPlayHotspot("green", "Green", TataPlayKey.GREEN, 371.5f, 789f, 28f, 30f),
-        TataPlayHotspot("yellow", "Yellow", TataPlayKey.YELLOW, 454.5f, 788.5f, 28f, 30f),
-        TataPlayHotspot("blue", "Blue", TataPlayKey.BLUE, 538f, 763f, 28f, 30f),
-        TataPlayHotspot("digit_1", "1", TataPlayKey.DIGIT_1, 317f, 882.5f, 35f, 37f),
-        TataPlayHotspot("digit_2", "2", TataPlayKey.DIGIT_2, 418f, 882f, 35f, 37f),
-        TataPlayHotspot("digit_3", "3", TataPlayKey.DIGIT_3, 517.5f, 881.5f, 35f, 37f),
-        TataPlayHotspot("digit_4", "4", TataPlayKey.DIGIT_4, 316.5f, 986.5f, 35f, 37f),
-        TataPlayHotspot("digit_5", "5", TataPlayKey.DIGIT_5, 418f, 986f, 35f, 37f),
-        TataPlayHotspot("digit_6", "6", TataPlayKey.DIGIT_6, 517.5f, 985.5f, 35f, 37f),
-        TataPlayHotspot("digit_7", "7", TataPlayKey.DIGIT_7, 316.5f, 1085.5f, 35f, 37f),
-        TataPlayHotspot("digit_8", "8", TataPlayKey.DIGIT_8, 418f, 1085f, 35f, 37f),
-        TataPlayHotspot("digit_9", "9", TataPlayKey.DIGIT_9, 517.5f, 1084.5f, 35f, 37f),
-        TataPlayHotspot("digit_0", "0", TataPlayKey.DIGIT_0, 417.5f, 1183.5f, 35f, 37f),
+        TataPlayHotspot("power", "Power", TataPlayKey.POWER, 513f, 102f, 43f, 45.5f),
+        TataPlayHotspot("on_demand", "On Demand", TataPlayKey.ON_DEMAND, 324.5f, 192.5f, 55.5f, 34.5f),
+        TataPlayHotspot("settings", "Settings", TataPlayKey.SETTINGS, 485f, 191f, 57f, 34.5f),
+        TataPlayHotspot("guide", "Guide", TataPlayKey.GUIDE, 274.5f, 280f, 57f, 32f),
+        TataPlayHotspot("tv", "TV", TataPlayKey.TV, 404.5f, 267.5f, 34f, 36f),
+        TataPlayHotspot("apps", "Apps", TataPlayKey.APPS, 531f, 275.5f, 57f, 32f),
+        TataPlayHotspot("fav", "Favourite", TataPlayKey.FAVOURITE, 303.5f, 365f, 41f, 43.5f),
+        TataPlayHotspot("home", "Home", TataPlayKey.HOME, 408.5f, 353f, 48.5f, 30f),
+        TataPlayHotspot("info", "Info", TataPlayKey.INFO, 503f, 363.5f, 41f, 43.5f),
+        TataPlayHotspot("up", "Up", TataPlayKey.UP, 406.5f, 438f, 46f, 34.5f),
+        TataPlayHotspot("left", "Left", TataPlayKey.LEFT, 316f, 531.5f, 35.5f, 51f),
+        TataPlayHotspot("ok", "OK", TataPlayKey.OK, 406.5f, 529f, 50f, 51f),
+        TataPlayHotspot("right", "Right", TataPlayKey.RIGHT, 499.5f, 530f, 35.5f, 51f),
+        TataPlayHotspot("down", "Down", TataPlayKey.DOWN, 407f, 621.5f, 46f, 34.5f),
+        TataPlayHotspot("vol_up", "Volume +", TataPlayKey.VOLUME_UP, 239f, 471.5f, 37.5f, 53f),
+        TataPlayHotspot("vol_down", "Volume -", TataPlayKey.VOLUME_DOWN, 241f, 577.5f, 37.5f, 51f),
+        TataPlayHotspot("ch_up", "Channel +", TataPlayKey.CHANNEL_UP, 571f, 469f, 34f, 53f),
+        TataPlayHotspot("ch_down", "Channel -", TataPlayKey.CHANNEL_DOWN, 571f, 575f, 34f, 51f),
+        TataPlayHotspot("mute", "Mute", TataPlayKey.MUTE, 291f, 677.5f, 43f, 42f),
+        TataPlayHotspot("back", "Back", TataPlayKey.BACK, 408.5f, 692f, 60.5f, 32f),
+        TataPlayHotspot("help", "Help", TataPlayKey.HELP, 519f, 674f, 41f, 42f),
+        TataPlayHotspot("red", "Red", TataPlayKey.RED, 273f, 789.5f, 30f, 32f),
+        TataPlayHotspot("green", "Green", TataPlayKey.GREEN, 362f, 815.5f, 30f, 32f),
+        TataPlayHotspot("yellow", "Yellow", TataPlayKey.YELLOW, 451.5f, 815f, 30f, 32f),
+        TataPlayHotspot("blue", "Blue", TataPlayKey.BLUE, 541f, 787f, 30f, 32f),
+        TataPlayHotspot("digit_1", "1", TataPlayKey.DIGIT_1, 304f, 916f, 37.5f, 39.5f),
+        TataPlayHotspot("digit_2", "2", TataPlayKey.DIGIT_2, 412.5f, 915f, 37.5f, 39.5f),
+        TataPlayHotspot("digit_3", "3", TataPlayKey.DIGIT_3, 519f, 914.5f, 37.5f, 39.5f),
+        TataPlayHotspot("digit_4", "4", TataPlayKey.DIGIT_4, 303.5f, 1027.5f, 37.5f, 39.5f),
+        TataPlayHotspot("digit_5", "5", TataPlayKey.DIGIT_5, 412.5f, 1027f, 37.5f, 39.5f),
+        TataPlayHotspot("digit_6", "6", TataPlayKey.DIGIT_6, 519.5f, 1026f, 37.5f, 39.5f),
+        TataPlayHotspot("digit_7", "7", TataPlayKey.DIGIT_7, 304f, 1134f, 37.5f, 39.5f),
+        TataPlayHotspot("digit_8", "8", TataPlayKey.DIGIT_8, 413f, 1133f, 37.5f, 39.5f),
+        TataPlayHotspot("digit_9", "9", TataPlayKey.DIGIT_9, 519.5f, 1132.5f, 37.5f, 39.5f),
+        TataPlayHotspot("digit_0", "0", TataPlayKey.DIGIT_0, 412.5f, 1239f, 37.5f, 39.5f),
     )
 
     /** Keys that have their own button on the supplied remote photograph. */

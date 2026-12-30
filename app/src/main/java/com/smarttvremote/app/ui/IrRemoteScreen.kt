@@ -1,7 +1,7 @@
 package com.smarttvremote.app.ui
 
 import android.app.Activity
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,17 +40,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -76,6 +79,7 @@ import com.smarttvremote.app.ui.components.SpacerHeight
 import com.smarttvremote.app.ui.components.StatusPill
 import com.smarttvremote.app.ui.icons.Lucide
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /**
  * Phone-IR remote for Tata Play / Tata Sky HD set-top boxes.
@@ -247,14 +251,31 @@ private fun ExactRemoteFullscreen(
                 maxWidth.value,
                 maxHeight.value,
             )
-            Image(
-                painter = painterResource(R.drawable.tataplay_remote_exact),
-                contentDescription = "Exact Tata Play remote",
-                contentScale = ContentScale.FillBounds,
+            val remoteBitmap = ImageBitmap.imageResource(R.drawable.tataplay_remote_exact)
+            // Draw the bitmap at the exact placement rather than as a laid-out
+            // child: the full photo is wider than a portrait screen (the
+            // transparent padding hangs past the edges), and layout modifiers
+            // clamp or re-centre oversized children, which squished the remote
+            // horizontally. Drawing here keeps a single uniform scale and clips
+            // only to the viewport.
+            Canvas(
                 modifier = Modifier
-                    .offset(x = placement.offsetX.dp, y = placement.offsetY.dp)
-                    .size(width = placement.width.dp, height = placement.height.dp),
-            )
+                    .fillMaxSize()
+                    .semantics { contentDescription = "Exact Tata Play remote" },
+            ) {
+                drawImage(
+                    image = remoteBitmap,
+                    dstOffset = IntOffset(
+                        placement.offsetX.dp.toPx().roundToInt(),
+                        placement.offsetY.dp.toPx().roundToInt(),
+                    ),
+                    dstSize = IntSize(
+                        placement.width.dp.toPx().roundToInt(),
+                        placement.height.dp.toPx().roundToInt(),
+                    ),
+                    filterQuality = FilterQuality.High,
+                )
+            }
 
             // Red indicator LED at the top-centre of the remote: dim when
             // idle, bright red with a pale core while a send just happened.

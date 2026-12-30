@@ -9,7 +9,9 @@ import org.junit.Test
 /**
  * Locks down the tappable layout of the exact Tata Play remote photograph:
  * every mapped button must stay inside the 824 x 1464 image, regions must not
- * overlap, and only verified RC6 keys may send IR.
+ * overlap, and only verified RC6 keys may send IR. The cutout keeps the
+ * supplied photo's original 824 x 1464 canvas ratio with the white background
+ * removed.
  */
 class TataPlayExactRemoteTest {
 
@@ -111,8 +113,10 @@ class TataPlayExactRemoteTest {
         assertEquals(contentWidth / contentHeight, (bodyRight - bodyLeft) / (bodyBottom - bodyTop), 0.0001f)
         assertTrue("body fully visible horizontally", bodyLeft > 0f && bodyRight < viewportW)
         // Red LED stays at the physical spot, top-centre above AV.
-        assertEquals(720f + 1.5f * p.scale, p.x(TataPlayExactRemote.LED_X), 0.05f)
-        assertEquals(47.5f * p.scale, p.y(TataPlayExactRemote.LED_Y), 0.05f)
+        val bodyCenterX = (TataPlayExactRemote.CONTENT_LEFT + TataPlayExactRemote.CONTENT_RIGHT) / 2f
+        val bodyCenterY = (TataPlayExactRemote.CONTENT_TOP + TataPlayExactRemote.CONTENT_BOTTOM) / 2f
+        assertEquals(viewportW / 2f + (TataPlayExactRemote.LED_X - bodyCenterX) * p.scale, p.x(TataPlayExactRemote.LED_X), 0.05f)
+        assertEquals(viewportH / 2f + (TataPlayExactRemote.LED_Y - bodyCenterY) * p.scale, p.y(TataPlayExactRemote.LED_Y), 0.05f)
     }
 
     @Test
@@ -135,7 +139,7 @@ class TataPlayExactRemoteTest {
 
     @Test
     fun ultraNarrowViewportClampsToWidthSoButtonsStayReachable() {
-        // Narrower than the remote's own 457:1361 ratio.
+        // Narrower than the remote body's own 494:1462 ratio.
         val viewportW = 300f
         val viewportH = 2000f
         val narrow = TataPlayExactRemote.Placement.fitLengthCentered(viewportW, viewportH)
@@ -156,8 +160,8 @@ class TataPlayExactRemoteTest {
         val y = TataPlayExactRemote.LED_Y
         assertTrue(x - r >= 0f && x + r <= TataPlayExactRemote.IMAGE_WIDTH)
         assertTrue(y - r >= 0f && y + r <= TataPlayExactRemote.IMAGE_HEIGHT)
-        // Centred above the AV key, between the TV power and red power keys.
-        assertEquals(414f, x, 1.5f)
+        // Above the AV key, between the TV power and red power keys.
+        assertEquals(406f, x, 1f)
         assertTrue("LED above AV", y + r <= hotspots.first { it.id == "av" }.cy - hotspots.first { it.id == "av" }.ry + 1f)
         hotspots.forEach { spot ->
             val overlapX = kotlin.math.abs(x - spot.cx) < r + spot.rx
