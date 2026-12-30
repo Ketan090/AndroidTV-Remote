@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -99,9 +100,12 @@ fun IrRemoteScreen(viewModel: AppViewModel) {
     val lastSent by viewModel.irLastSent.collectAsStateWithLifecycle()
     val sendTick by viewModel.irSendTick.collectAsStateWithLifecycle()
     val hasEmitter = viewModel.irHasEmitter
+    val irPreview by viewModel.irPreview.collectAsStateWithLifecycle()
     val haptics = settings.hapticsEnabled
 
-    if (hasEmitter && settings.irRemoteMode == IrRemoteMode.EXACT) {
+    // Exact mode needs a real emitter to be interactive; on a phone without
+    // one the user can still open the same artwork read-only as a preview.
+    if (settings.irRemoteMode == IrRemoteMode.EXACT && (hasEmitter || irPreview)) {
         ExactRemoteFullscreen(
             viewModel = viewModel,
             sendTick = sendTick,
@@ -153,6 +157,20 @@ fun IrRemoteScreen(viewModel: AppViewModel) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    Button(
+                        onClick = viewModel::openIrPreview,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(vertical = 14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Lucide.Tv,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Preview Exact remote")
                     }
                 }
             } else {

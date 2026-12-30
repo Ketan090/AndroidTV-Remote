@@ -70,11 +70,12 @@ fun AppRoot(viewModel: AppViewModel) {
 
     val current = backStack.lastOrNull() ?: Screen.Home
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    // Exact IR mode owns the whole display (edge to edge, system bars hidden),
-    // so the Scaffold must not inset its content in that mode.
+    val irPreview by viewModel.irPreview.collectAsStateWithLifecycle()
+    // Exact IR mode (real or read-only preview on a phone without an IR
+    // emitter) owns the whole display, so the Scaffold must not inset it.
     val exactIrFullscreen = current is Screen.IrRemote &&
         settings.irRemoteMode == IrRemoteMode.EXACT &&
-        viewModel.irHasEmitter
+        (viewModel.irHasEmitter || irPreview)
     BackHandler(enabled = backStack.size > 1) { viewModel.back() }
 
     Box(

@@ -158,6 +158,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Whether this phone's hardware really has an IR emitter. */
     val irHasEmitter: Boolean get() = container.irRemote.hasEmitter
 
+    /**
+     * True when a phone without an IR emitter asked to preview the Exact
+     * remote artwork. Preview only: no key can be transmitted, taps still show
+     * the honest "No IR blaster on this phone" message.
+     */
+    private val _irPreview = MutableStateFlow(false)
+    val irPreview: StateFlow<Boolean> = _irPreview.asStateFlow()
+
     private val _irLastSent = MutableStateFlow<IrTransmission?>(null)
     val irLastSent: StateFlow<IrTransmission?> = _irLastSent.asStateFlow()
 
@@ -284,6 +292,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             cancelPairing()
             return
         }
+        if (current is Screen.IrRemote) _irPreview.value = false
         if (_backStack.value.size > 1) {
             _backStack.value = _backStack.value.dropLast(1)
             syncDiscovery()
@@ -291,6 +300,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun goHome() {
+        _irPreview.value = false
         _backStack.value = listOf(Screen.Home)
         syncDiscovery()
     }
@@ -300,7 +310,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openIrRemote() {
+        _irPreview.value = false
         navigate(Screen.IrRemote)
+    }
+
+    /** Shows the Exact remote artwork read-only on a phone with no IR emitter. */
+    fun openIrPreview() {
+        _irPreview.value = true
+        show("Preview only — no IR blaster on this phone", MessageTone.INFO)
+    }
+
+    fun closeIrPreview() {
+        _irPreview.value = false
     }
 
     /**
