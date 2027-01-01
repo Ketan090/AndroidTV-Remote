@@ -41,7 +41,7 @@ enum class RemoteLayout(val wire: String, val label: String) {
     STANDARD("standard", "Standard"),
 
     /** Reference layout: volume left of the D-pad, brightness on the right. */
-    EXACT("exact", "Exact");
+    EXACT("exact", "Normal");
 
     companion object {
         fun fromWire(value: String?): RemoteLayout =
@@ -51,8 +51,8 @@ enum class RemoteLayout(val wire: String, val label: String) {
 
 /** How the phone-IR Tata Play remote is shown. Chosen in Settings. */
 enum class IrRemoteMode(val wire: String, val label: String) {
-    /** Exact supplied remote photograph, full screen, with a blinking IR LED. */
-    EXACT("exact", "Exact"),
+    /** Full supplied remote photograph, full screen, with a blinking IR LED. */
+    EXACT("exact", "Normal"),
 
     /** Grouped list of all 40 verified RC6 keys. */
     KEYS("keys", "Keys");

@@ -121,7 +121,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         SpacerHeight(6.dp)
                         SegmentedOptions(
                             options = listOf(
-                                RemoteLayout.EXACT to "Exact",
+                                RemoteLayout.EXACT to "Normal",
                                 RemoteLayout.STANDARD to "Standard",
                             ),
                             selected = settings.remoteLayout,
@@ -142,7 +142,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         SpacerHeight(10.dp)
                         Text(
                             text = if (settings.irRemoteMode == IrRemoteMode.EXACT) {
-                                "Exact: remote photo at its original ratio, length fills the screen height, centred both ways, with Back and Settings in the top corners."
+                                "Normal: remote photo at its original ratio, length fills the screen height, centred both ways, with Back and Settings in the top corners."
                             } else {
                                 "Keys: all 40 verified Tata Play RC6 keys grouped for quick access."
                             },
@@ -791,7 +791,7 @@ private fun AboutCard(onOpenSource: () -> Unit) {
                 )
                 SpacerHeight(2.dp)
                 Text(
-                    text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    text = "Version ${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,

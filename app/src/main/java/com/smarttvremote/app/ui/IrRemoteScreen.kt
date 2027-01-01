@@ -174,7 +174,7 @@ fun IrRemoteScreen(viewModel: AppViewModel) {
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Preview Exact remote")
+                        Text("Preview remote")
                     }
                 }
             } else {
@@ -261,7 +261,7 @@ private fun ExactRemoteFullscreen(
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .semantics { contentDescription = "Exact Tata Play remote" },
+                    .semantics { contentDescription = "Tata Play remote" },
             ) {
                 drawImage(
                     image = remoteBitmap,
