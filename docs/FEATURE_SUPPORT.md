@@ -188,10 +188,13 @@ own claims.
 - The Remote controls are vertically centred in the space between the mode
   switch and the bottom bar on tall phones, and the same column scrolls when it
   is taller than the viewport.
-- Settings ends with a flat **About** card: app identity and version,
-  **"Built by Ketan Mahajan"**, description, version/code, phone support,
-  connectivity, source link and local-only privacy chips (no cloud, accounts,
-  ads or analytics).
+- Settings is ordered for everyday use (Appearance, IR remote, Control, Paired
+  TVs, This connection, TV debugging bridge, Security) with a flat **About**
+  card at the end: app identity and version, a highlighted creator credit
+  (**Built by Ketan Mahajan**), description, phone support, connectivity,
+  source link and local-only privacy chips (no cloud, accounts, ads or
+  analytics). Connection diagnostics and ADB details expand on demand so the
+  screen stays uncluttered.
 - The Remote top bar shows Back, a two-line device/status card (device name +
   live status on line one so the status is never clipped; model • host on line
   two) and only the IR Remote and Settings buttons.
