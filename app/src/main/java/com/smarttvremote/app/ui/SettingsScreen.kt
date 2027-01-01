@@ -142,7 +142,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         SpacerHeight(10.dp)
                         Text(
                             text = if (settings.irRemoteMode == IrRemoteMode.EXACT) {
-                                "Normal: remote photo at its original ratio, equal space above and below, centred both ways, with Back and Settings in the top corners."
+                                "Normal: remote photo at its original ratio, space above matching the phone's bottom bezel, running to the bottom edge, centred horizontally."
                             } else {
                                 "Keys: all 40 verified Tata Play RC6 keys grouped for quick access."
                             },
