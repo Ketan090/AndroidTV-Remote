@@ -154,6 +154,30 @@ class TataPlayExactRemoteTest {
     }
 
     @Test
+    fun verticalClearanceLeavesEqualSymmetricMarginsTopAndBottom() {
+        // Redmi Note 11S: 1080 x 2400 px, 409 ppi -> ~422.5 x 939 dp.
+        val viewportW = 422.5f
+        val viewportH = 939f
+        val inset = 41f // ~6.5 mm bottom bezel mirrored top and bottom
+        val p = TataPlayExactRemote.Placement.fitLengthCentered(viewportW, viewportH, inset)
+        val contentWidth = TataPlayExactRemote.CONTENT_RIGHT - TataPlayExactRemote.CONTENT_LEFT
+        val contentHeight = TataPlayExactRemote.CONTENT_BOTTOM - TataPlayExactRemote.CONTENT_TOP
+        val bodyLeft = p.x(TataPlayExactRemote.CONTENT_LEFT)
+        val bodyRight = p.x(TataPlayExactRemote.CONTENT_RIGHT)
+        val bodyTop = p.y(TataPlayExactRemote.CONTENT_TOP)
+        val bodyBottom = p.y(TataPlayExactRemote.CONTENT_BOTTOM)
+        // Length fits the height left between the equal top and bottom clearances.
+        assertEquals((viewportH - 2f * inset) / contentHeight, p.scale, 0.0001f)
+        assertEquals(inset, bodyTop, 0.05f)
+        assertEquals(viewportH - inset, bodyBottom, 0.05f)
+        assertEquals(bodyTop, viewportH - bodyBottom, 0.05f)
+        // Original aspect ratio and horizontal centring are preserved.
+        assertEquals(824f / 1464f, p.width / p.height, 0.0001f)
+        assertEquals(viewportW / 2f, (bodyLeft + bodyRight) / 2f, 0.05f)
+        assertEquals(contentWidth / contentHeight, (bodyRight - bodyLeft) / (bodyBottom - bodyTop), 0.0001f)
+    }
+
+    @Test
     fun indicatorLedSitsAtTheTopCentreAboveTheButtons() {
         val r = TataPlayExactRemote.LED_RADIUS
         val x = TataPlayExactRemote.LED_X

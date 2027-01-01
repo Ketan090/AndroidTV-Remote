@@ -194,13 +194,16 @@ fun IrRemoteScreen(viewModel: AppViewModel) {
     }
 }
 
+/** Redmi Note 11S bottom bezel (~6.5 mm = 41 dp), mirrored above and below the remote. */
+private const val REMOTE_VERTICAL_CLEARANCE_DP = 41f
+
 /**
  * Full-screen exact remote. System bars are hidden, the supplied photograph
  * keeps its original aspect ratio and is scaled so the visible remote body's
- * length fills the screen height exactly, centred vertically and horizontally
- * without scrolling; Back / Settings float in the top corners. Hit regions and
- * the red indicator LED are placed in the photograph's own 824 x 1464
- * coordinate space and scale with it.
+ * length fits the screen height minus equal top and bottom bezel clearance,
+ * centred vertically and horizontally without scrolling; Back / Settings float
+ * in the top corners. Hit regions and the red indicator LED are placed in the
+ * photograph's own 824 x 1464 coordinate space and scale with it.
  */
 @Composable
 private fun ExactRemoteFullscreen(
@@ -243,13 +246,15 @@ private fun ExactRemoteFullscreen(
 
     RemoteBackground {
         BoxWithConstraints(modifier = Modifier.fillMaxSize().clipToBounds()) {
-            // Original aspect ratio, scaled so the visible remote's length
-            // matches the screen height exactly and the body is centred both
-            // ways. The cutout's transparent padding may extend past the
-            // screen edge; nothing is stretched.
+            // Original aspect ratio, scaled so the visible remote fits the screen
+            // height minus the same clearance above and below as the Redmi Note
+            // 11S bottom bezel (~6.5 mm = 41 dp), keeping the body centred both
+            // ways. The cutout's transparent padding may extend past the screen
+            // edge; nothing is stretched.
             val placement = TataPlayExactRemote.Placement.fitLengthCentered(
                 maxWidth.value,
                 maxHeight.value,
+                REMOTE_VERTICAL_CLEARANCE_DP,
             )
             val remoteBitmap = ImageBitmap.imageResource(R.drawable.tataplay_remote_exact)
             // Draw the bitmap at the exact placement rather than as a laid-out

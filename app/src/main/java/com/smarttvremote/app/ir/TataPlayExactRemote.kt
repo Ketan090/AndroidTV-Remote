@@ -119,14 +119,14 @@ object TataPlayExactRemote {
      *
      * The visible remote body ([CONTENT_LEFT]..[CONTENT_RIGHT],
      * [CONTENT_TOP]..[CONTENT_BOTTOM]) keeps its original aspect ratio and is
-     * scaled so its length (height) fits the viewport height exactly, with the
-     * body centred vertically and horizontally. Only on an ultra-narrow
-     * viewport (narrower than the remote's own width-to-height ratio) is the
-     * width used as the limit so no button is ever cut off. Nothing is
-     * stretched or scrolled; the cutout's transparent padding may extend past
-     * the screen edge while the remote body stays fully visible. Coordinates
-     * are in the same unit as the inputs (the UI passes dp, the tests pass
-     * pixels), so [x]/[y] map photo pixels onto the screen.
+     * scaled so its length (height) fits the viewport height minus [verticalInset]
+     * at both the top and the bottom, with the body centred vertically and
+     * horizontally. Only on an ultra-narrow viewport (narrower than the remote's
+     * own width-to-height ratio) is the width used as the limit so no button is
+     * ever cut off. Nothing is stretched or scrolled; the cutout's transparent
+     * padding may extend past the screen edge while the remote body stays fully
+     * visible. Coordinates are in the same unit as the inputs (the UI passes dp,
+     * the tests pass pixels), so [x]/[y] map photo pixels onto the screen.
      */
     data class Placement(
         val scale: Float,
@@ -140,10 +140,15 @@ object TataPlayExactRemote {
         fun extent(photoLength: Float): Float = photoLength * scale
 
         companion object {
-            fun fitLengthCentered(viewportWidth: Float, viewportHeight: Float): Placement {
+            fun fitLengthCentered(
+                viewportWidth: Float,
+                viewportHeight: Float,
+                verticalInset: Float = 0f,
+            ): Placement {
                 val contentWidth = CONTENT_RIGHT - CONTENT_LEFT
                 val contentHeight = CONTENT_BOTTOM - CONTENT_TOP
-                val scale = minOf(viewportHeight / contentHeight, viewportWidth / contentWidth)
+                val availableHeight = (viewportHeight - 2f * verticalInset).coerceAtLeast(0f)
+                val scale = minOf(availableHeight / contentHeight, viewportWidth / contentWidth)
                 val width = IMAGE_WIDTH * scale
                 val height = IMAGE_HEIGHT * scale
                 val contentCenterX = (CONTENT_LEFT + CONTENT_RIGHT) / 2f
