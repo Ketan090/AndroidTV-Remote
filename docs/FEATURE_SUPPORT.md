@@ -191,7 +191,7 @@ own claims.
 - Settings is ordered for everyday use (Appearance, IR remote, Control, Paired
   TVs, This connection, TV debugging bridge, Security) with a flat **About**
   card at the end: app identity and version, a highlighted creator credit
-  (**Built by Ketan Mahajan**), description, phone support, connectivity,
+  (**Built with ♥ by Ketan Kishor Mahajan**), description, phone support, connectivity,
   source link and local-only privacy chips (no cloud, accounts, ads or
   analytics). Connection diagnostics and ADB details expand on demand so the
   screen stays uncluttered.

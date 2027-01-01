@@ -819,7 +819,7 @@ private fun AboutCard(onOpenSource: () -> Unit) {
                             fontWeight = FontWeight.Medium,
                         ),
                     ) {
-                        append("Built by ")
+                        append("Built with \u2665 by ")
                     }
                     withStyle(
                         SpanStyle(
@@ -827,7 +827,7 @@ private fun AboutCard(onOpenSource: () -> Unit) {
                             fontWeight = FontWeight.Bold,
                         ),
                     ) {
-                        append("Ketan Mahajan")
+                        append("Ketan Kishor Mahajan")
                     }
                 },
                 style = MaterialTheme.typography.titleMedium,

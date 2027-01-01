@@ -89,7 +89,7 @@ Nothing is installed on the TV, there is no cloud, no account, no analytics and 
   - Adaptive launcher icon built from the supplied artwork: the white TV-and-remote with Wi-Fi arcs on the dark rounded square (density-specific PNG foregrounds on a matching dark background, no vector duplicate).
   - Clean, minimal UI: only primary values and controls are shown on each screen (IP address, TV certificate SHA-256, capabilities, ADB key fingerprint in Settings) with explanatory paragraphs removed; microphone permission is requested at most once via the system prompt and the in-app bar simply shows "Microphone off. Tap to enable" if denied, so no permission dialog repeats on every press.
   - Modern minimalist video-player overlay in the Media tab and soft light-grey reference-style quick-action tiles on the Remote tab, both with shared flat colours, rounded corners and haptic press feedback.
-  - **About** card at the end of Settings: app identity and version, a highlighted creator credit (**Built by Ketan Mahajan**), a short description, phone support, connectivity, source link and local-only privacy chips (no cloud, accounts, ads or analytics).
+  - **About** card at the end of Settings: app identity and version, a highlighted creator credit (**Built with ♥ by Ketan Kishor Mahajan**), a short description, phone support, connectivity, source link and local-only privacy chips (no cloud, accounts, ads or analytics).
 - **Privacy**
   - Local network only; no backend, no SDKs for ads/analytics, `allowBackup=false`, no background services, microphone only while the voice button is held.
 
