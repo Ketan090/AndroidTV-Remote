@@ -71,7 +71,8 @@ Nothing is installed on the TV, there is no cloud, no account, no analytics and 
     - **Normal** shows the supplied Tata Play remote photograph in its original aspect ratio, scaled so the visible remote's length fits the screen height below a top gap equal to the Redmi Note 11S bottom bezel (~6.5 mm) and runs flush to the bottom edge, centred horizontally (equal left/right margins; nothing stretches and nothing scrolls; only the cutout's transparent side padding extends past the edge). System bars are hidden, and **Back** and **Settings** float in the top-left and top-right corners. Every button that exists on the photograph (35 keys) is tappable at its real position through scaled hit regions. The photo's TV power and AV keys are not in the verified Tata Play code set, so tapping them shows an honest explanation instead of sending a guessed code. A flat red indicator LED sits at the physical LED spot above AV (top-centre): it is dim when idle and blinks bright red with a pale core on every successful send, including repeated taps of the same key.
     - **Keys** shows the grouped list of all 40 verified RC6 keys, including Plan, Rewind, Play/Pause, Forward and Record which are not on the supplied photograph.
   - Keys: Power, Mute, Volume ±, Channel ±, D-pad, OK, Back, Home, Guide, Info, Help, Favourite, On Demand, TV, Settings, Apps, Plan, Rewind, Play/Pause, Forward, Record, Red/Green/Yellow/Blue and digits 0–9. The Keys screen shows the last key that was actually transmitted together with its function code.
-  - Encoder verified against the public Tata Sky LIRC code table and raw waveform captures of a real Tata Sky HD remote (power, guide, volume, D-pad and select patterns match to the half-bit). If Android reports no IR emitter (for example on an emulator or a phone without an IR blaster), the screen says so honestly, offers no fake controls, and includes a read-only **Preview Exact remote** button so the layout can still be inspected (taps report the missing emitter instead of sending). Not yet exercised on a physical Redmi Note 11S + Tata Play HD box.
+  - **Channel shortcuts:** a small pill-shaped tab at the bottom centre of Normal mode, just below the Tata Sky logo, opens a custom list of channel entries, each a 1–4 digit channel number plus a channel name. Entries can be added, edited and removed (with confirmation), are stored locally on the phone, and reject duplicate numbers. Tapping a channel name presses its digits one after another over the IR LED (180 ms apart, each blinking the indicator LED) and then OK automatically, so the set-top box opens that channel; a newer tap replaces a sequence still in progress. On a phone without an IR emitter the list can still be prepared and edited, but taps never pretend to send.
+  - Encoder verified against the public Tata Sky LIRC code table and raw waveform captures of a real Tata Sky HD remote (power, guide, volume, D-pad and select patterns match to the half-bit). If Android reports no IR emitter (for example on an emulator or a phone without an IR blaster), the screen says so honestly, offers no fake controls, and includes a read-only **Preview remote** button so the layout and channel list can still be inspected (taps report the missing emitter instead of sending). Not yet exercised on a physical Redmi Note 11S + Tata Play HD box.
 - **Apps & TV settings (opt-in ADB over Wi-Fi)**
   - Android TV's Remote Service has no installed-app list, APK install or settings-launch message. With developer debugging enabled on the TV (port 5555), the app can read the TV's real launcher list, start apps, install APKs, uninstall apps, and open the TV's **Wi-Fi** and **Bluetooth** settings panels directly.
   - **Install apps:** an **Install apps** pill sits at the top-right of the Apps screen. Pick an `.apk` with the system file picker; the app copies it into private cache, pushes it in 64 KB chunks with the ADB sync v1 protocol to `/data/local/tmp/stvr_install_<ts>.apk`, runs `pm install -r`, reports real progress/stage and the TV's own result/error message, then removes the temporary file and refreshes the app list. TV-side approval prompts are awaited, and cancelling is guarded so a pending install doesn't restart itself.
@@ -167,7 +168,7 @@ Requirements:
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
 .\gradlew.bat :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-.\gradlew.bat :app:testDebugUnitTest    # 170 JVM unit tests
+.\gradlew.bat :app:testDebugUnitTest    # 180 JVM unit tests
 .\gradlew.bat :app:assembleRelease      # app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
@@ -184,7 +185,7 @@ adb install -r dist/smart-tv-remote-debug.apk
 
 ## Tests
 
-`.\gradlew.bat :app:testDebugUnitTest` runs 170 JVM tests (23 suites):
+`.\gradlew.bat :app:testDebugUnitTest` runs 180 JVM tests (24 suites):
 
 - **Wire codec** (`ProtoWireTest`): varints across boundaries, canonical field encodings, unknown fields (fixed32/fixed64), malformed/truncated payload rejection, framing.
 - **Protocol golden vectors** (`ProtocolVectorsTest`): pairing request/options/configuration/secret frames, pairing hash vector (including check-byte validation), remote configure/set-active/ping/key/text/app-link/voice frames captured from a real TV, and decoding of real TV messages (configure, set-active, start, ping, volume level, IME key inject, IME show/batch edit, voice begin, remote error, unknown fields).
@@ -203,6 +204,7 @@ adb install -r dist/smart-tv-remote-debug.apk
 - **TV icon bundle** (`TvIconBundleTest`): multi-record `STVI` bundle parsing, wrong-magic rejection, PNG-signature validation, skipping bad records and stopping cleanly at a truncated tail.
 - **TV file manager rules** (`TvFilesTest`): shell quoting, `/sdcard` path normalisation and traversal rejection, name validation, folder/delete guards, `stat` listing parser (folders first, markers for missing/denied folders), UTF-8 text decoding rejects binary/invalid/oversized files, size formatting, `pm path` APK path parsing and file-name sanitising.
 - **Exact IR remote** (`TataPlayExactRemoteTest`, `IrRemoteModeTest`): unique non-overlapping hit regions inside the supplied 824 × 1464 HD photo cutout (white background removed, original canvas ratio kept), every button mapped either to a verified key (35) or an honest explanation (TV power, AV), LED position above AV clear of all keys, original-aspect placement where the visible remote's length fits the screen height below a top bezel clearance and stays flush to the bottom and centred horizontally (drawn at its exact placement so the wider photo is not clamped or re-centred by layout), width clamp on ultra-narrow viewports, and persisted Exact/Keys mode defaults.
+- **IR channel shortcuts** (`IrChannelsTest`): 1–4 digit number and name validation, digit-only/whitespace sanitising, ordered digit-to-Tata-Play-key mapping (including digits 0–9), tuning sequence ending in OK, JSON round-trip and corrupt-storage fallback, duplicate/invalid entry filtering, name truncation and list cap.
 
 ## Project structure
 

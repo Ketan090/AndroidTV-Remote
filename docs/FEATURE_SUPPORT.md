@@ -43,7 +43,7 @@ own claims.
 | Voice hold-to-talk | Implemented, not verified end-to-end on the TV | Earlier `KEYCODE_SEARCH` probe did not trigger `remote_voice_begin` on the observed screen. Current build registers the session waiter before `KEYCODE_SEARCH`, replies with the TV's session id immediately, captures 40 ms non-blocking frames into 8 KB payloads (8 kHz/16-bit/mono, minimum chunk size accepted by Android TV voice services), zero-pads the final partial chunk and sends `remote_voice_end`; also handles `remote_voice_end` from the TV and shows specific permission, microphone, stall and 2.5 s timeout messages. Protocol frames are covered by golden-vector tests. |
 | App deep links | Implemented, TV-dependent | The test TV returned `remote_error` for several tested links; the app shows the TV's error. |
 | Power key | Implemented, not exercised | Deliberately not pressed during verification to avoid powering off the test TV; wire format covered by unit tests. |
-| IR Remote (Tata Play / Tata Sky HD RC6) | Encoder verified; layout & blink verified with a preview emitter; real IR not yet tested | IR button sits beside Settings on Home and on the Remote top bar. Mode is chosen in Settings → IR remote (default **Normal**): the supplied remote photo keeps its original aspect ratio, is scaled so the visible remote's length fits the screen height below a top gap equal to the Redmi Note 11S bottom bezel (~6.5 mm) and runs flush to the bottom edge, centred horizontally (equal left/right margins), has Back/Settings in the top corners and a red indicator LED above AV that blinks on every successful send; **Keys** lists all 40 verified RC6 keys. TV power and AV on the photo are not in the verified code set and show an honest message instead of guessing. On the emulator Android reports no IR emitter, so the real build shows the honest unavailable card plus a read-only **Preview remote** button to inspect the artwork. Normal mode uses the supplied photo (white background removed) as an 824 × 1464 HD cutout with its original canvas ratio, scaling the visible remote body (alpha bounds x 158..652, y 0..1462) so its length fits the screen height below a top gap equal to the Redmi Note 11S bottom bezel (~6.5 mm / 41 dp), runs flush to the bottom edge in the original aspect ratio and is centred horizontally; only the transparent side padding extends past narrow screens, and an ultra-narrow viewport clamps to width so buttons stay reachable. The 38 kHz RC6 mode 6A encoder matches public Tata Sky LIRC values and raw Tata Sky HD remote captures in unit tests. A real IR emission still needs testing on a Redmi Note 11S + Tata Play HD box. |
+| IR Remote (Tata Play / Tata Sky HD RC6) | Encoder verified; layout, channel list & blink verified with a preview emitter; real IR not yet tested | IR button sits beside Settings on Home and on the Remote top bar. Mode is chosen in Settings → IR remote (default **Normal**): the supplied remote photo keeps its original aspect ratio, is scaled so the visible remote's length fits the screen height below a top gap equal to the Redmi Note 11S bottom bezel (~6.5 mm) and runs flush to the bottom edge, centred horizontally (equal left/right margins), has Back/Settings in the top corners and a red indicator LED above AV that blinks on every successful send; **Keys** lists all 40 verified RC6 keys. A small pill-shaped tab at the bottom centre, below the Tata Sky logo, opens a locally stored, editable list of custom channel number + name entries (1–4 digits, duplicate numbers rejected, add/edit/delete with confirmation); tapping a channel name sends its digits in order 180 ms apart then OK so the set-top box opens that channel, and a phone without an IR emitter can still prepare the list but never claims to send. TV power and AV on the photo are not in the verified code set and show an honest message instead of guessing. On the emulator Android reports no IR emitter, so the real build shows the honest unavailable card plus a read-only **Preview remote** button to inspect the artwork. Normal mode uses the supplied photo (white background removed) as an 824 × 1464 HD cutout with its original canvas ratio, scaling the visible remote body (alpha bounds x 158..652, y 0..1462) so its length fits the screen height below a top gap equal to the Redmi Note 11S bottom bezel (~6.5 mm / 41 dp), runs flush to the bottom edge in the original aspect ratio and is centred horizontally; only the transparent side padding extends past narrow screens, and an ultra-narrow viewport clamps to width so buttons stay reachable. The 38 kHz RC6 mode 6A encoder matches public Tata Sky LIRC values and raw Tata Sky HD remote captures in unit tests. A real IR emission still needs testing on a Redmi Note 11S + Tata Play HD box. |
 | Themes, Settings, Apps screens | **Verified on emulator** | Light/dark/system switch, switches, paired-TV management, ADB diagnostics and capabilities cards render and work. |
 
 ## Permission behaviour
@@ -85,8 +85,9 @@ own claims.
 - Android's `ConsumerIrManager.hasIrEmitter()` decides availability. When it
   reports no emitter (emulator, or a phone without an IR blaster) the screen
   says so and does not offer controls that cannot work; a read-only **Preview
-  Exact remote** button shows the same artwork full screen for layout checks,
-  while every tap still reports the missing IR blaster instead of sending.
+  **Preview remote** button shows the same artwork full screen for layout
+  checks, while every tap still reports the missing IR blaster instead of
+  sending; the channel list can still be prepared and edited.
 
 ## IR Remote (Tata Play / Tata Sky HD)
 
@@ -108,6 +109,17 @@ own claims.
     red with a pale core on every successful send, including repeated taps.
   - **Keys**: the grouped list of all 40 verified keys (also includes Plan,
     Rewind, Play/Pause, Forward and Record, which are not on the photo).
+  - **Channel shortcuts**: a small pill-shaped tab at the bottom centre of
+    Normal mode, just below the Tata Sky logo, opens a custom list of channel
+    entries. Each entry stores a 1–4 digit channel number and a name (trimmed,
+    up to 40 characters); entries are added, edited or removed (with
+    confirmation) and persisted locally on the phone. Duplicate channel
+    numbers are rejected. Tapping a channel name presses its digits one after
+    another (180 ms apart) followed by OK (`TataPlayKey.OK`) automatically
+    through the phone's IR LED, blinking the indicator on each key, so the
+    set-top box opens that channel; tapping another entry replaces a sequence
+    still in progress. On a phone with no IR emitter the list can still be
+    prepared and edited, but entries cannot be sent.
 - Keys: Power, Mute, Volume ±, Channel ±, Up/Down/Left/Right, OK, Back, Home,
   Guide, Info, Help, Favourite, On Demand, TV, Settings, Apps, Plan, Rewind,
   Play/Pause, Forward, Record, Red/Green/Yellow/Blue and digits 0–9.
@@ -127,7 +139,7 @@ own claims.
   the protocol. These use the optional ADB bridge over port 5555 and require
   developer debugging enabled on the TV.
 - **Now-playing metadata, position or duration.** Not part of the protocol.
-  The Music tab reads the TV's media session over ADB and shows only fields
+  The Media tab reads the TV's media session over ADB and shows only fields
   the TV actually reports.
 - **A pointer / mouse cursor.** There is no cursor API for third-party remote
   clients. The Touchpad tab translates swipes into D-pad presses and says so.

@@ -2,6 +2,15 @@ package com.smarttvremote.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
@@ -377,6 +387,14 @@ private fun DetailsToggle(
     expanded: Boolean,
     onClick: () -> Unit,
 ) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(
+            durationMillis = MOTION_ENTER_MS - 60,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "detailsChevron",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -392,11 +410,34 @@ private fun DetailsToggle(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Icon(
-            imageVector = if (expanded) Lucide.ChevronUp else Lucide.ChevronDown,
+            imageVector = Lucide.ChevronDown,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier
+                .size(18.dp)
+                .rotate(chevronRotation),
         )
+    }
+}
+
+/** Shared expand/collapse motion for the Settings detail panels. */
+@Composable
+private fun AnimatedDetails(
+    expanded: Boolean,
+    content: @Composable () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = expanded,
+        enter = expandVertically(
+            animationSpec = tween(MOTION_ENTER_MS - 40, easing = FastOutSlowInEasing),
+            expandFrom = Alignment.Top,
+        ) + fadeIn(tween(MOTION_ENTER_MS - 80, easing = FastOutSlowInEasing)),
+        exit = shrinkVertically(
+            animationSpec = tween(MOTION_EXIT_MS - 20, easing = FastOutLinearInEasing),
+            shrinkTowards = Alignment.Top,
+        ) + fadeOut(tween(MOTION_EXIT_MS - 60, easing = FastOutLinearInEasing)),
+    ) {
+        Column(content = { content() })
     }
 }
 
@@ -487,7 +528,7 @@ private fun AdbBridgeCard(
             HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
             SpacerHeight(4.dp)
             DetailsToggle(expanded = expanded, onClick = onToggle)
-            if (expanded) {
+            AnimatedDetails(expanded = expanded) {
                 SpacerHeight(4.dp)
                 fingerprint?.let { MonoValue("ADB key MD5", it) }
                 if (logs.isNotEmpty()) {
@@ -554,7 +595,7 @@ private fun ConnectionCard(
         HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.6f))
         SpacerHeight(4.dp)
         DetailsToggle(expanded = expanded, onClick = onToggle)
-        if (expanded) {
+        AnimatedDetails(expanded = expanded) {
             SpacerHeight(4.dp)
             MetricRow("Link quality", grade.label)
             MetricRow("Handshake time", "${connected.handshakeMs} ms")

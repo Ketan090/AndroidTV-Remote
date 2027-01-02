@@ -44,6 +44,7 @@ class DeviceRepository(context: Context) {
             adbApprovedDeviceId = prefs[KEY_ADB_APPROVED] ?: "",
             micPromptDismissed = prefs[KEY_MIC_DISMISSED] ?: false,
             customShortcuts = AppShortcuts.decode(prefs[KEY_CUSTOM_SHORTCUTS]),
+            irChannels = IrChannels.decode(prefs[KEY_IR_CHANNELS]),
         )
     }
 
@@ -123,6 +124,7 @@ class DeviceRepository(context: Context) {
                 adbApprovedDeviceId = prefs[KEY_ADB_APPROVED] ?: "",
                 micPromptDismissed = prefs[KEY_MIC_DISMISSED] ?: false,
                 customShortcuts = AppShortcuts.decode(prefs[KEY_CUSTOM_SHORTCUTS]),
+                irChannels = IrChannels.decode(prefs[KEY_IR_CHANNELS]),
             )
             val next = transform(current)
             prefs[KEY_THEME] = next.themeMode.wire
@@ -135,6 +137,9 @@ class DeviceRepository(context: Context) {
             else prefs[KEY_ADB_APPROVED] = next.adbApprovedDeviceId
             prefs[KEY_MIC_DISMISSED] = next.micPromptDismissed
             prefs[KEY_CUSTOM_SHORTCUTS] = AppShortcuts.encode(next.customShortcuts)
+            val channels = IrChannels.normalize(next.irChannels)
+            if (channels.isEmpty()) prefs.remove(KEY_IR_CHANNELS)
+            else prefs[KEY_IR_CHANNELS] = IrChannels.encode(channels)
         }
     }
 
@@ -151,5 +156,6 @@ class DeviceRepository(context: Context) {
         val KEY_ADB_APPROVED = stringPreferencesKey("adb_approved_device_id")
         val KEY_MIC_DISMISSED = booleanPreferencesKey("mic_prompt_dismissed")
         val KEY_CUSTOM_SHORTCUTS = stringPreferencesKey("custom_app_shortcuts")
+        val KEY_IR_CHANNELS = stringPreferencesKey("ir_channels_v1")
     }
 }

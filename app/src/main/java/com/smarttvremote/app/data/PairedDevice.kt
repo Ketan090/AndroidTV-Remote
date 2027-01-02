@@ -76,4 +76,6 @@ data class AppSettings(
     val micPromptDismissed: Boolean = false,
     /** Four quick-launch package names beside the Power button. */
     val customShortcuts: List<String> = AppShortcuts.DEFAULTS,
+    /** User-saved channel numbers + names for one-tap IR channel entry. */
+    val irChannels: List<IrChannel> = emptyList(),
 )

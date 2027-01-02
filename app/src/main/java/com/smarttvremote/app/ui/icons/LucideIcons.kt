@@ -91,6 +91,16 @@ object Lucide {
         "M4 18h16",
     )
 
+    val ChannelList = strokeIcon(
+        "list",
+        "M3 6h.01",
+        "M3 12h.01",
+        "M3 18h.01",
+        "M8 6h13",
+        "M8 12h13",
+        "M8 18h13",
+    )
+
     val Input = strokeIcon(
         "input",
         "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",

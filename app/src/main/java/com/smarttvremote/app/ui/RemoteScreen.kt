@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -262,6 +263,40 @@ fun RemoteScreen(viewModel: AppViewModel) {
     }
     val micBlocked = !micGranted && settings.micPromptDismissed
 
+    // The TV viewer owns the display while open: hide the system bars only
+    // after it has faded in, and restore them at the start of the close fade so
+    // the screen underneath never jumps after the animation.
+    val rootView = LocalView.current
+    val window = (context as? Activity)?.window
+    LaunchedEffect(tvViewerOpen, window) {
+        if (window == null) return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, rootView)
+        if (tvViewerOpen) {
+            delay(IMMERSIVE_BAR_HIDE_DELAY_MS)
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        }
+    }
+    DisposableEffect(window) {
+        onDispose {
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, rootView)
+                controller.show(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            }
+        }
+    }
+    val closeTvViewer = {
+        tvViewerOpen = false
+        viewModel.stopTvScreen()
+        viewModel.startNowPlayingWatch()
+    }
+    BackHandler(enabled = tvViewerOpen) { closeTvViewer() }
+
     RemoteBackground {
         Box(Modifier.fillMaxSize()) {
         Column(
@@ -401,15 +436,16 @@ fun RemoteScreen(viewModel: AppViewModel) {
                 )
             }
         }
-        if (tvViewerOpen) {
+        AnimatedVisibility(
+            visible = tvViewerOpen,
+            enter = smoothFadeIn(initialScale = 0.97f),
+            exit = smoothFadeOut(targetScale = 0.97f),
+            modifier = Modifier.fillMaxSize(),
+        ) {
             TvScreenViewerOverlay(
                 state = tvScreen,
                 haptics = settings.hapticsEnabled,
-                onClose = {
-                    tvViewerOpen = false
-                    viewModel.stopTvScreen()
-                    viewModel.startNowPlayingWatch()
-                },
+                onClose = closeTvViewer,
                 onRetry = viewModel::retryTvScreen,
                 onKey = viewModel::keyTap,
                 onOpenSettings = {
@@ -2156,16 +2192,6 @@ private fun TvScreenViewerOverlay(
         var fit by remember { mutableStateOf(true) }
         var rotation by remember { mutableIntStateOf(0) }
         var controlsVisible by remember { mutableStateOf(true) }
-        val view = LocalView.current
-        val window = (LocalContext.current as? Activity)?.window
-        // True full screen: hide the status and navigation bars while open.
-        DisposableEffect(window) {
-            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-            controller?.hide(WindowInsetsCompat.Type.systemBars())
-            controller?.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
-        }
         val tick = rememberHaptics(haptics)
         val context = LocalContext.current
         val scope = rememberCoroutineScope()

@@ -20,6 +20,8 @@ import com.smarttvremote.app.connection.TvScreenState
 import com.smarttvremote.app.connection.TvSettingsTarget
 import com.smarttvremote.app.connection.UiMessage
 import com.smarttvremote.app.data.AppShortcuts
+import com.smarttvremote.app.data.IrChannel
+import com.smarttvremote.app.data.IrChannels
 import com.smarttvremote.app.data.IrRemoteMode
 import com.smarttvremote.app.data.PairedDevice
 import com.smarttvremote.app.data.RemoteLayout
@@ -173,6 +175,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _irSendTick = MutableStateFlow(0L)
     val irSendTick: StateFlow<Long> = _irSendTick.asStateFlow()
 
+    /** Channel currently having its digits typed over IR, or null when idle. */
+    private val _irChannelSending = MutableStateFlow<IrChannel?>(null)
+    val irChannelSending: StateFlow<IrChannel?> = _irChannelSending.asStateFlow()
+
+    private var irChannelJob: Job? = null
+    private var irChannelGeneration = 0L
+
     /** Whether the TV keyboard box is open on the phone. */
     private val _keyboardOpen = MutableStateFlow(false)
     val keyboardOpen: StateFlow<Boolean> = _keyboardOpen.asStateFlow()
@@ -241,6 +250,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onBackground() {
         foreground = false
+        irChannelJob?.cancel()
         container.discovery.stop()
         discoveryRunning = false
         container.brightness.stop()
@@ -292,6 +302,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             cancelPairing()
             return
         }
+        // Back from the read-only remote preview returns to the IR Remote
+        // screen first; a second back leaves the screen.
+        if (current is Screen.IrRemote && _irPreview.value) {
+            _irPreview.value = false
+            return
+        }
         if (current is Screen.IrRemote) _irPreview.value = false
         if (_backStack.value.size > 1) {
             _backStack.value = _backStack.value.dropLast(1)
@@ -314,7 +330,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         navigate(Screen.IrRemote)
     }
 
-    /** Shows the Exact remote artwork read-only on a phone with no IR emitter. */
+    /** Shows the Normal remote artwork read-only on a phone without an IR emitter. */
     fun openIrPreview() {
         _irPreview.value = true
         show("Preview only — no IR blaster on this phone", MessageTone.INFO)
@@ -342,6 +358,78 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure {
                     show("IR send failed: ${it.message ?: "unknown error"}", MessageTone.ERROR)
                 }
+        }
+    }
+
+    /**
+     * Types a saved channel number digit by digit over the phone's IR LED and
+     * finishes with OK so the set-top box opens the channel. A newer tap
+     * replaces a sequence still in progress, and each key blinks the LED like
+     * a normal remote press.
+     */
+    fun sendIrChannel(channel: IrChannel) {
+        if (!container.irRemote.hasEmitter) {
+            show("No IR blaster on this phone", MessageTone.ERROR)
+            return
+        }
+        val keys = IrChannels.tuneSequenceFor(channel.number)
+        if (keys.isEmpty()) return
+        irChannelJob?.cancel()
+        val generation = ++irChannelGeneration
+        _irChannelSending.value = channel
+        irChannelJob = viewModelScope.launch {
+            try {
+                keys.forEachIndexed { index, key ->
+                    ensureActive()
+                    val result = container.irRemote.send(key)
+                    result.onSuccess {
+                        _irLastSent.value = it
+                        _irSendTick.value += 1L
+                    }.onFailure {
+                        show("IR send failed: ${it.message ?: "unknown error"}", MessageTone.ERROR)
+                        return@launch
+                    }
+                    if (index < keys.lastIndex) {
+                        delay(IR_CHANNEL_DIGIT_GAP_MS)
+                    }
+                }
+                show("Sent channel ${channel.number} · ${channel.name}", MessageTone.SUCCESS)
+            } finally {
+                if (irChannelGeneration == generation) {
+                    _irChannelSending.value = null
+                }
+            }
+        }
+    }
+
+    /** Adds a channel, or replaces [originalNumber] when editing an existing one. */
+    fun saveIrChannel(originalNumber: String?, number: String, name: String) {
+        val cleanNumber = number.trim()
+        val cleanName = IrChannels.cleanName(name)
+        if (!IrChannels.isValidNumber(cleanNumber) || cleanName.isEmpty()) return
+        viewModelScope.launch {
+            container.repository.updateSettings { current ->
+                val updated = current.irChannels.toMutableList()
+                val existing = originalNumber?.let { old ->
+                    updated.indexOfFirst { it.number == old }
+                }?.takeIf { it in updated.indices }
+                if (existing != null) {
+                    updated[existing] = IrChannel(cleanNumber, cleanName)
+                } else if (updated.none { it.number == cleanNumber }) {
+                    updated.add(IrChannel(cleanNumber, cleanName))
+                }
+                current.copy(irChannels = IrChannels.normalize(updated))
+            }
+        }
+    }
+
+    fun removeIrChannel(number: String) {
+        viewModelScope.launch {
+            container.repository.updateSettings { current ->
+                current.copy(
+                    irChannels = current.irChannels.filterNot { it.number == number },
+                )
+            }
         }
     }
 
@@ -1088,5 +1176,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         const val SMARTTUBE_PREVIOUS_CONFIRM_WINDOW_MS = 5_000L
         const val SMARTTUBE_PREVIOUS_POLL_MS = 120L
         const val SMARTTUBE_PREVIOUS_REFRESH_MS = 400L
+        /** Pause between typed channel digits so the set-top box sees separate presses. */
+        const val IR_CHANNEL_DIGIT_GAP_MS = 180L
     }
 }
